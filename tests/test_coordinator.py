@@ -1,7 +1,7 @@
 """Test PoolCop coordinator functionality."""
 
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -12,13 +12,20 @@ from aiopoolcop import (
     PoolCopClientRateLimitError,
     PoolCopDevice,
 )
+from homeassistant.config_entries import SOURCE_REAUTH
+from homeassistant.const import CONF_API_KEY
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import ConfigEntryAuthFailed, UpdateFailed
 
-from custom_components.poolcop.const import AUTH_FAILURE_GRACE
+from custom_components.poolcop.const import (
+    AUTH_REAUTH_NOTICE_AFTER,
+    MAX_UPDATE_INTERVAL,
+)
 from custom_components.poolcop.coordinator import (
+    DATA_AUTH_FAILING_SINCE,
     PoolCopData,
     PoolCopDataUpdateCoordinator,
+    _fingerprint,
 )
 
 
@@ -77,56 +84,98 @@ async def test_coordinator_auth_error_triggers_reauth(
         await coordinator._async_update_data()
 
 
-async def test_auth_error_after_working_key_retries_before_reauth(
-    hass: HomeAssistant, mock_config_entry, mock_poolcop_api, mock_device_data
-):
-    """A key that worked is only given up on after the grace period."""
-    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
+async def _working_coordinator(hass, mock_config_entry, mock_poolcop_api, device_data):
+    """Return a coordinator whose key has worked once."""
+    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(device_data)
     mock_config_entry.add_to_hass(hass)
     coordinator = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
     coordinator.data = await coordinator._async_update_data()
+    coordinator._last_device_call = None
+    return coordinator
 
+
+async def test_auth_error_unverified_key_asks_at_once(
+    hass: HomeAssistant, mock_config_entry, mock_poolcop_api
+):
+    """A key that has never worked is asked for straight away."""
     mock_poolcop_api.get_device.side_effect = PoolCopClientAuthError("401")
-    coordinator._last_device_call = None
-    with pytest.raises(UpdateFailed) as err:
-        await coordinator._async_update_data()
-    assert err.value.translation_key == "auth_retrying"
-    assert coordinator._auth_failing_since is not None
-
-    # Still within the grace period: keep retrying.
-    coordinator._auth_failing_since = time.monotonic() - AUTH_FAILURE_GRACE + 60
-    coordinator._last_device_call = None
-    with pytest.raises(UpdateFailed):
-        await coordinator._async_update_data()
-
-    # Rejected for the whole grace period: ask for a new key.
-    coordinator._auth_failing_since = time.monotonic() - AUTH_FAILURE_GRACE
-    coordinator._last_device_call = None
+    mock_config_entry.add_to_hass(hass)
+    coordinator = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
     with pytest.raises(ConfigEntryAuthFailed):
         await coordinator._async_update_data()
 
 
-async def test_auth_error_window_resets_after_success(
+async def test_auth_error_working_key_keeps_polling(
     hass: HomeAssistant, mock_config_entry, mock_poolcop_api, mock_device_data
 ):
-    """A successful read clears an earlier rejection."""
-    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
-    mock_config_entry.add_to_hass(hass)
-    coordinator = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
-    coordinator.data = await coordinator._async_update_data()
+    """A rejected key that worked before is treated as an outage."""
+    coordinator = await _working_coordinator(
+        hass, mock_config_entry, mock_poolcop_api, mock_device_data
+    )
     device = coordinator.data.device
-
     mock_poolcop_api.get_device.side_effect = PoolCopClientAuthError("401")
+
+    with pytest.raises(UpdateFailed) as err:
+        await coordinator._async_update_data()
+    assert err.value.translation_key == "auth_retrying"
+    assert coordinator.update_interval == timedelta(seconds=MAX_UPDATE_INTERVAL)
+    assert coordinator._auth_failing_since is not None
+    await hass.async_block_till_done()
+    assert not hass.config_entries.flow.async_progress()
+
+    # Still rejected after an hour: offer reauth, but keep polling.
+    hass.data[DATA_AUTH_FAILING_SINCE][mock_config_entry.entry_id] = (
+        time.monotonic() - AUTH_REAUTH_NOTICE_AFTER
+    )
     coordinator._last_device_call = None
     with pytest.raises(UpdateFailed):
         await coordinator._async_update_data()
-    assert coordinator._auth_failing_since is not None
+    await hass.async_block_till_done()
+    flows = hass.config_entries.flow.async_progress()
+    assert [flow["context"]["source"] for flow in flows] == [SOURCE_REAUTH]
 
+    # The key works again: the offer is withdrawn and polling is normal.
     mock_poolcop_api.get_device.side_effect = None
     mock_poolcop_api.get_device.return_value = device
     coordinator._last_device_call = None
     await coordinator._async_update_data()
+    await hass.async_block_till_done()
+    assert not hass.config_entries.flow.async_progress()
     assert coordinator._auth_failing_since is None
+    assert coordinator.update_interval == coordinator._poll_interval
+
+
+async def test_user_started_reauth_is_not_withdrawn(
+    hass: HomeAssistant, mock_config_entry, mock_poolcop_api, mock_device_data
+):
+    """Only a reauth offered during an outage is withdrawn on success."""
+    coordinator = await _working_coordinator(
+        hass, mock_config_entry, mock_poolcop_api, mock_device_data
+    )
+    mock_config_entry.async_start_reauth(hass)
+    await hass.async_block_till_done()
+    await coordinator._async_update_data()
+    await hass.async_block_till_done()
+    assert len(hass.config_entries.flow.async_progress()) == 1
+
+
+async def test_verified_key_is_stored(
+    hass: HomeAssistant, mock_config_entry, mock_poolcop_api, mock_device_data
+):
+    """The fingerprint of a working key is saved and loaded, not the key."""
+    coordinator = await _working_coordinator(
+        hass, mock_config_entry, mock_poolcop_api, mock_device_data
+    )
+    await hass.async_block_till_done()
+    saved = coordinator._store.async_save.call_args.args[0]
+    key = mock_config_entry.data[CONF_API_KEY]
+    assert saved["verified_key"] == _fingerprint(key)
+    assert key not in str(saved)
+
+    other = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
+    other._store.async_load = AsyncMock(return_value=saved)
+    await other.async_load_learned_data()
+    assert other._verified_key_fingerprint == _fingerprint(key)
 
 
 async def test_coordinator_rate_limit_raises_update_failed(

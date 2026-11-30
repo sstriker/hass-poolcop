@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import time
 import zoneinfo
 from collections.abc import Awaitable, Callable, Sequence
@@ -22,7 +23,8 @@ from aiopoolcop import (
     PoolCopClientRateLimitError,
     PoolCopDevice,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
+from homeassistant.const import CONF_API_KEY
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
@@ -31,9 +33,10 @@ from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
 )
+from homeassistant.util.hass_dict import HassKey
 
 from .const import (
-    AUTH_FAILURE_GRACE,
+    AUTH_REAUTH_NOTICE_AFTER,
     CONF_FLOW_RATE_1,
     CONF_FLOW_RATE_2,
     CONF_FLOW_RATE_3,
@@ -113,6 +116,16 @@ ISSUE_ACCESS_EXPIRED = "cloud_access_expired"
 type PoolCopConfigEntry = ConfigEntry[PoolCopDataUpdateCoordinator]
 
 
+DATA_AUTH_FAILING_SINCE: HassKey[dict[str, float]] = HassKey(
+    f"{DOMAIN}_auth_failing_since"
+)
+
+
+def _fingerprint(api_key: str) -> str:
+    """Return a non-reversible fingerprint of an API key for storage."""
+    return hashlib.sha256(api_key.encode()).hexdigest()[:16]
+
+
 @dataclass
 class PoolCopData:
     """Container for data returned by the coordinator."""
@@ -154,7 +167,10 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         # (pump state, valve position and auxiliary state are exempt).
         self._device_lock = asyncio.Lock()
         self._last_device_call: float | None = None
-        self._auth_failing_since: float | None = None
+        # Fingerprint of this entry's key, and of the last key that worked
+        # (persisted), to tell an outage from a wrong or revoked key.
+        self._key_fingerprint = _fingerprint(config_entry.data[CONF_API_KEY])
+        self._verified_key_fingerprint: str | None = None
 
         # Commands awaiting confirmation: key -> (requested value, deadline)
         self._pending: dict[str, tuple[Any, float]] = {}
@@ -679,30 +695,54 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
                 lambda: self.api.get_device(self.device_id)
             )
 
+    @property
+    def _auth_failing_since(self) -> float | None:
+        """When the key started being rejected (kept across setup retries)."""
+        return self.hass.data.get(DATA_AUTH_FAILING_SINCE, {}).get(
+            self.config_entry.entry_id
+        )
+
     @callback
     def _async_handle_auth_failure(self, err: PoolCopClientAuthError) -> NoReturn:
-        """Ask for a new key only if a working key keeps being rejected."""
-        now = time.monotonic()
-        if self.data is None:
-            # The key has not worked since setup: ask for a new one now.
+        """Handle a rejected key without giving up on a key that worked.
+
+        A key that has never worked (a typo, or a 2.x key after upgrading)
+        needs replacing, so ask at once. A key that has worked before is most
+        likely rejected because of an API outage: keep polling, and only offer
+        reauth after a long time. Polling continues meanwhile and the offer is
+        withdrawn once the key works again.
+        """
+        if self._verified_key_fingerprint != self._key_fingerprint:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="auth_failed"
             ) from err
-        if self._auth_failing_since is None:
-            self._auth_failing_since = now
-        if now - self._auth_failing_since >= AUTH_FAILURE_GRACE:
-            raise ConfigEntryAuthFailed(
-                translation_domain=DOMAIN, translation_key="auth_failed"
-            ) from err
+        failing = self.hass.data.setdefault(DATA_AUTH_FAILING_SINCE, {})
+        since = failing.setdefault(self.config_entry.entry_id, time.monotonic())
+        self.update_interval = timedelta(seconds=MAX_UPDATE_INTERVAL)
+        if time.monotonic() - since >= AUTH_REAUTH_NOTICE_AFTER:
+            self.config_entry.async_start_reauth(self.hass)
         LOGGER.warning(
-            "The PoolCop API rejected the API key (%s); retrying for up to %d "
-            "minutes before asking for a new one",
+            "The PoolCop API rejected the API key, which worked before (%s); "
+            "retrying every %d s",
             err,
-            AUTH_FAILURE_GRACE // 60,
+            MAX_UPDATE_INTERVAL,
         )
         raise UpdateFailed(
             translation_domain=DOMAIN, translation_key="auth_retrying"
         ) from err
+
+    @callback
+    def _async_key_accepted(self) -> None:
+        """Record a working key and withdraw a reauth offer from an outage."""
+        failing = self.hass.data.get(DATA_AUTH_FAILING_SINCE, {})
+        if failing.pop(self.config_entry.entry_id, None) is not None:
+            for flow in self.config_entry.async_get_active_flows(
+                self.hass, {SOURCE_REAUTH}
+            ):
+                self.hass.config_entries.flow.async_abort(flow["flow_id"])
+        if self._verified_key_fingerprint != self._key_fingerprint:
+            self._verified_key_fingerprint = self._key_fingerprint
+            self._last_save_time = None  # save with this update's learned data
 
     async def _async_refresh_pool(self) -> None:
         """Refresh pool info (location, timezone); failures keep stale data."""
@@ -760,7 +800,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             ) from err
 
         self.update_interval = self._poll_interval
-        self._auth_failing_since = None
+        self._async_key_accepted()
         ir.async_delete_issue(
             self.hass, DOMAIN, f"{ISSUE_ACCESS_EXPIRED}_{self.config_entry.entry_id}"
         )
@@ -805,6 +845,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             "flow_rates": self.flow_rates,
             "daily_volume": self._daily_volume,
             "daily_volume_date": self._daily_volume_date,
+            "verified_key": self._verified_key_fingerprint,
         }
         await self._store.async_save(data)
         LOGGER.debug("Saved learned data to persistent storage")
@@ -813,6 +854,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         """Load learned data from storage."""
         stored_data = await self._store.async_load()
         if stored_data:
+            self._verified_key_fingerprint = stored_data.get("verified_key")
             if "cycle_durations" in stored_data:
                 # JSON serializes int keys as strings; convert back
                 for k, v in stored_data["cycle_durations"].items():

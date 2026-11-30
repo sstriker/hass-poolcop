@@ -693,7 +693,7 @@
       "message": "De PoolCop API-sleutel is geweigerd"
     },
     "auth_retrying": {
-      "message": "De PoolCop API weigerde de API-sleutel; er wordt opnieuw geprobeerd voordat om een nieuwe sleutel wordt gevraagd"
+      "message": "De PoolCop API weigerde de API-sleutel, die eerder werkte; er wordt opnieuw geprobeerd"
     },
     "access_expired": {
       "message": "De PoolCop-cloudtoegang voor dit apparaat is verlopen"
