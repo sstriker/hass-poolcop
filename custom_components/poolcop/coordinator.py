@@ -8,7 +8,7 @@ import zoneinfo
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 
 from aiopoolcop import (
     FiltrationTimer,
@@ -23,7 +23,7 @@ from aiopoolcop import (
     PoolCopDevice,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
@@ -33,6 +33,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .const import (
+    AUTH_FAILURE_GRACE,
     CONF_FLOW_RATE_1,
     CONF_FLOW_RATE_2,
     CONF_FLOW_RATE_3,
@@ -153,6 +154,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         # (pump state, valve position and auxiliary state are exempt).
         self._device_lock = asyncio.Lock()
         self._last_device_call: float | None = None
+        self._auth_failing_since: float | None = None
 
         # Commands awaiting confirmation: key -> (requested value, deadline)
         self._pending: dict[str, tuple[Any, float]] = {}
@@ -677,6 +679,31 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
                 lambda: self.api.get_device(self.device_id)
             )
 
+    @callback
+    def _async_handle_auth_failure(self, err: PoolCopClientAuthError) -> NoReturn:
+        """Ask for a new key only if a working key keeps being rejected."""
+        now = time.monotonic()
+        if self.data is None:
+            # The key has not worked since setup: ask for a new one now.
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="auth_failed"
+            ) from err
+        if self._auth_failing_since is None:
+            self._auth_failing_since = now
+        if now - self._auth_failing_since >= AUTH_FAILURE_GRACE:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="auth_failed"
+            ) from err
+        LOGGER.warning(
+            "The PoolCop API rejected the API key (%s); retrying for up to %d "
+            "minutes before asking for a new one",
+            err,
+            AUTH_FAILURE_GRACE // 60,
+        )
+        raise UpdateFailed(
+            translation_domain=DOMAIN, translation_key="auth_retrying"
+        ) from err
+
     async def _async_refresh_pool(self) -> None:
         """Refresh pool info (location, timezone); failures keep stale data."""
         try:
@@ -701,9 +728,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         try:
             device = await self._async_get_device()
         except PoolCopClientAuthError as err:
-            raise ConfigEntryAuthFailed(
-                translation_domain=DOMAIN, translation_key="auth_failed"
-            ) from err
+            self._async_handle_auth_failure(err)
         except PoolCopClientAccessExpiredError as err:
             ir.async_create_issue(
                 self.hass,
@@ -735,6 +760,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             ) from err
 
         self.update_interval = self._poll_interval
+        self._auth_failing_since = None
         ir.async_delete_issue(
             self.hass, DOMAIN, f"{ISSUE_ACCESS_EXPIRED}_{self.config_entry.entry_id}"
         )
@@ -849,7 +875,6 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         try:
             await self._async_device_call(func, exempt=exempt)
         except PoolCopClientAuthError as err:
-            self.config_entry.async_start_reauth(self.hass)
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="auth_failed"
             ) from err

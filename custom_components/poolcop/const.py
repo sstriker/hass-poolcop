@@ -57,6 +57,11 @@ ENTITY_RATE_LIMIT = 12.0
 # request sent once more, instead of failing.
 RATE_LIMIT_RETRY_MAX = 5.0
 
+# How long a previously working API key may be rejected before Home Assistant
+# asks for a new one. The API has returned brief 401/403s; asking at once
+# stops polling until the user re-enters the key.
+AUTH_FAILURE_GRACE = 15 * 60
+
 # The first request after a quiet period can take more than 15 s to answer.
 REQUEST_TIMEOUT = 45.0
 

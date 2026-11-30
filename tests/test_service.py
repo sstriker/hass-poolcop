@@ -12,7 +12,6 @@ from aiopoolcop import (
     PoolCopClientRateLimitError,
     PoolCopDevice,
 )
-from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.const import CONF_API_KEY
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -235,17 +234,16 @@ async def test_command_errors(
     assert err.value.translation_key == translation_key
 
 
-async def test_command_auth_error_starts_reauth(
+async def test_command_auth_error_does_not_start_reauth(
     hass: HomeAssistant, coordinator, mock_poolcop_api
 ):
-    """A rejected key during a command starts reauth."""
+    """A rejected command reports the error; polling decides about reauth."""
     mock_poolcop_api.clear_all_alarms.side_effect = PoolCopClientAuthError("403")
     with pytest.raises(HomeAssistantError) as err:
         await _call(hass, "clear_alarm")
     assert err.value.translation_key == "auth_failed"
     await hass.async_block_till_done()
-    flows = hass.config_entries.flow.async_progress()
-    assert [flow["context"]["source"] for flow in flows] == [SOURCE_REAUTH]
+    assert not hass.config_entries.flow.async_progress()
 
 
 async def test_target_by_config_entry_id(

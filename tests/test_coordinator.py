@@ -1,5 +1,6 @@
 """Test PoolCop coordinator functionality."""
 
+import time
 from datetime import datetime
 from unittest.mock import AsyncMock, patch
 
@@ -14,6 +15,7 @@ from aiopoolcop import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import ConfigEntryAuthFailed, UpdateFailed
 
+from custom_components.poolcop.const import AUTH_FAILURE_GRACE
 from custom_components.poolcop.coordinator import (
     PoolCopData,
     PoolCopDataUpdateCoordinator,
@@ -73,6 +75,58 @@ async def test_coordinator_auth_error_triggers_reauth(
     coordinator = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
     with pytest.raises(ConfigEntryAuthFailed):
         await coordinator._async_update_data()
+
+
+async def test_auth_error_after_working_key_retries_before_reauth(
+    hass: HomeAssistant, mock_config_entry, mock_poolcop_api, mock_device_data
+):
+    """A key that worked is only given up on after the grace period."""
+    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
+    mock_config_entry.add_to_hass(hass)
+    coordinator = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
+    coordinator.data = await coordinator._async_update_data()
+
+    mock_poolcop_api.get_device.side_effect = PoolCopClientAuthError("401")
+    coordinator._last_device_call = None
+    with pytest.raises(UpdateFailed) as err:
+        await coordinator._async_update_data()
+    assert err.value.translation_key == "auth_retrying"
+    assert coordinator._auth_failing_since is not None
+
+    # Still within the grace period: keep retrying.
+    coordinator._auth_failing_since = time.monotonic() - AUTH_FAILURE_GRACE + 60
+    coordinator._last_device_call = None
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+
+    # Rejected for the whole grace period: ask for a new key.
+    coordinator._auth_failing_since = time.monotonic() - AUTH_FAILURE_GRACE
+    coordinator._last_device_call = None
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coordinator._async_update_data()
+
+
+async def test_auth_error_window_resets_after_success(
+    hass: HomeAssistant, mock_config_entry, mock_poolcop_api, mock_device_data
+):
+    """A successful read clears an earlier rejection."""
+    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
+    mock_config_entry.add_to_hass(hass)
+    coordinator = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
+    coordinator.data = await coordinator._async_update_data()
+    device = coordinator.data.device
+
+    mock_poolcop_api.get_device.side_effect = PoolCopClientAuthError("401")
+    coordinator._last_device_call = None
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+    assert coordinator._auth_failing_since is not None
+
+    mock_poolcop_api.get_device.side_effect = None
+    mock_poolcop_api.get_device.return_value = device
+    coordinator._last_device_call = None
+    await coordinator._async_update_data()
+    assert coordinator._auth_failing_since is None
 
 
 async def test_coordinator_rate_limit_raises_update_failed(
