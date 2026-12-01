@@ -9,7 +9,7 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/sstriker/hass-poolcop/issues",
   "requirements": [
-    "aiopoolcop==1.1.0"
+    "aiopoolcop==1.1.1"
   ],
   "version": "3.0.1"
 }
