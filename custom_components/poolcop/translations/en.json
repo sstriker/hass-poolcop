@@ -692,6 +692,9 @@
     "auth_failed": {
       "message": "The PoolCop API key was rejected"
     },
+    "auth_retrying": {
+      "message": "The PoolCop API rejected the API key, which worked before; retrying"
+    },
     "access_expired": {
       "message": "The PoolCop cloud access for this device has expired"
     },

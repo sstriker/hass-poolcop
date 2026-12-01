@@ -159,6 +159,13 @@ automation:
 - Temperatures, pressures, volumes and flow rates are first shown in the units
   chosen in your PoolCop app preferences (for example °F, psi or gallons). You
   can change the unit of each sensor in its settings in Home Assistant.
+- If the PoolCop API is down or rejects a key that has worked before, the
+  entities become unavailable and the integration keeps retrying every 2
+  minutes; they come back by themselves when the API recovers. If the key is
+  still rejected after an hour, Home Assistant also offers to re-authenticate,
+  in case the key was replaced or deleted in MyPoolCop. That offer disappears
+  once the key works again. A key that has never worked is asked for straight
+  away.
 
 ## Known limitations
 
@@ -178,7 +185,7 @@ automation:
 | "Invalid API key" | Generate a new key in [MyPoolCop](https://my.poolcop.com/profile/apikey) (Profile → API key → Manage my key). PoolCopilot keys don't work. |
 | "This API key cannot access this PoolCop" | Use a key from the account that owns the PoolCop. |
 | Repair: "PoolCop cloud access expired" | Renew the cloud access in MyPoolCop or with your dealer. |
-| Entities unavailable | Check that the PoolCop is online in MyPoolCop. Rate-limit errors in the log usually clear by themselves. |
+| Entities unavailable | Check that the PoolCop is online in MyPoolCop. Rate-limit errors and API outages (including a temporarily rejected key) usually clear by themselves; see [How data is updated](#how-data-is-updated). |
 | A command "doesn't work" | Wait up to 2 minutes; check the PoolCop's command history in MyPoolCop. |
 
 When reporting a problem, attach the diagnostics file (device page → Download

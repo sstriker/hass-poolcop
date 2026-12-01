@@ -16,6 +16,7 @@ from custom_components.poolcop.const import (
     CONF_FLOW_RATE_3,
     DOMAIN,
 )
+from custom_components.poolcop.coordinator import _fingerprint
 from custom_components.poolcop.helpers import DATA_CLIENTS
 
 CLIENT = "custom_components.poolcop.helpers.PoolCopClientAPI"
@@ -148,6 +149,29 @@ async def test_setup_auth_failure_starts_reauth(
     assert mock_config_entry.state is ConfigEntryState.SETUP_ERROR
     flows = hass.config_entries.flow.async_progress()
     assert [flow["context"]["source"] for flow in flows] == [SOURCE_REAUTH]
+
+
+async def test_setup_auth_failure_with_working_key_retries(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+):
+    """A restart during an outage retries setup instead of asking for the key."""
+    mock_poolcop_api.get_device.side_effect = PoolCopClientAuthError("401")
+    mock_config_entry.add_to_hass(hass)
+    stored = {"verified_key": _fingerprint(mock_config_entry.data[CONF_API_KEY])}
+    with (
+        patch(CLIENT, return_value=mock_poolcop_api),
+        patch(
+            "custom_components.poolcop.coordinator.Store.async_load",
+            return_value=stored,
+        ),
+    ):
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert not hass.config_entries.flow.async_progress()
 
 
 async def test_migrate_v1_to_v3(

@@ -57,6 +57,12 @@ ENTITY_RATE_LIMIT = 12.0
 # request sent once more, instead of failing.
 RATE_LIMIT_RETRY_MAX = 5.0
 
+# The PoolCop API has had outages of hours in which it rejects valid keys.
+# A key that has worked before is therefore never given up on: polling
+# continues (at MAX_UPDATE_INTERVAL) and only after this long a reauth flow
+# is offered, which is dismissed again once the key works.
+AUTH_REAUTH_NOTICE_AFTER = 60 * 60
+
 # The first request after a quiet period can take more than 15 s to answer.
 REQUEST_TIMEOUT = 45.0
 
