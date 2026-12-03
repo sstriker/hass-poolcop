@@ -102,7 +102,7 @@ and minutes (2h 10m).
 The **Active alarm** sensor is on while PoolCop reports an alarm, and lists the
 current alarms in its attributes, each with its code, label, severity
 (`remind`, `warning`, `error` or `failure`) and description. Labels and
-descriptions come from PoolCop, in the language of your PoolCop account. The
+descriptions come from PoolCop, which currently provides them in English. The
 **Alarm severity** sensor shows the most serious one (`none` without alarms),
 for example to be notified only of errors and failures. PoolCop's list of
 alarms is read at startup and daily, and the last one read is kept for when
