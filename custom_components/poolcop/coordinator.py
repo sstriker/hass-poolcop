@@ -7,7 +7,7 @@ import hashlib
 import time
 import zoneinfo
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, NoReturn, cast
 
@@ -112,10 +112,12 @@ DEFAULT_CYCLE_DURATIONS: dict[int, int] = {
 # Interval for refreshing pool info (lat/lon/timezone) — 30 minutes.
 _POOL_REFRESH_INTERVAL = 1800
 
-# The alarm catalog only changes with new firmware: read it once a day, and
-# retry after 30 minutes if that fails.
+# The alarm catalog only changes with new firmware: read it at startup and
+# once a day. The last one read is stored, and used while a read fails. A
+# failed read is retried after 30 minutes, or 5 while there is none at all.
 _ALARMS_REFRESH_INTERVAL = 86400
 _ALARMS_RETRY_INTERVAL = 1800
+_ALARMS_FIRST_RETRY_INTERVAL = 300
 
 # Interval for saving learned data — 1 hour.
 _SAVE_INTERVAL = 3600
@@ -784,12 +786,19 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
     async def _async_refresh_alarms(self) -> None:
         """Refresh the alarm catalog; failures keep the previous one."""
         try:
-            self._alarm_catalog = await self.api.get_alarms()
+            catalog = await self.api.get_alarms()
         except PoolCopClientError:
             LOGGER.debug("Failed to read the alarm catalog", exc_info=True)
-            self._alarms_next_fetch = time.monotonic() + _ALARMS_RETRY_INTERVAL
-        else:
-            self._alarms_next_fetch = time.monotonic() + _ALARMS_REFRESH_INTERVAL
+            self._alarms_next_fetch = time.monotonic() + (
+                _ALARMS_RETRY_INTERVAL
+                if self._alarm_catalog
+                else _ALARMS_FIRST_RETRY_INTERVAL
+            )
+            return
+        self._alarms_next_fetch = time.monotonic() + _ALARMS_REFRESH_INTERVAL
+        if catalog != self._alarm_catalog:
+            self._alarm_catalog = catalog
+            self._last_save_time = None  # store it with this update
 
     async def _async_update_data(self) -> PoolCopData:
         """Fetch data from PoolCop Client API."""
@@ -885,6 +894,9 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             "daily_volume": self._daily_volume,
             "daily_volume_date": self._daily_volume_date,
             "verified_key": self._verified_key_fingerprint,
+            "alarm_catalog": (
+                asdict(self._alarm_catalog) if self._alarm_catalog else None
+            ),
         }
         await self._store.async_save(data)
         LOGGER.debug("Saved learned data to persistent storage")
@@ -894,6 +906,14 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         stored_data = await self._store.async_load()
         if stored_data:
             self._verified_key_fingerprint = stored_data.get("verified_key")
+            if catalog := stored_data.get("alarm_catalog"):
+                try:
+                    self._alarm_catalog = AlarmCatalog(
+                        older=[Alarm(**alarm) for alarm in catalog["older"]],
+                        newer=[Alarm(**alarm) for alarm in catalog["newer"]],
+                    )
+                except KeyError, TypeError:
+                    LOGGER.debug("Ignoring a stored alarm catalog", exc_info=True)
             if "cycle_durations" in stored_data:
                 # JSON serializes int keys as strings; convert back
                 for k, v in stored_data["cycle_durations"].items():

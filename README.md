@@ -87,22 +87,26 @@ Entities only appear for equipment your PoolCop has.
 
 | Platform | Entities |
 | --- | --- |
-| Sensor | Water and air temperature, pH, ORP, pressure, water level, salt, chlorine, pump speed, valve position, running status, filtration mode and cycles, forced filtration time left, backwash and refill history, alarms, firmware |
+| Sensor | Water and air temperature, pH, ORP, pressure, water level, salt, chlorine, pump speed, valve position, running status, filtration mode and cycles, forced filtration time left, backwash and refill history, alarm severity, firmware |
 | Sensor (calculated) | Flow rate, filtered volume and turnovers today, planned remaining volume and turnovers, cycle elapsed and remaining time, predicted cycle end |
 | Binary sensor | Pump running, active alarm, inputs, water level, pool cover, read-only auxiliary outputs, installed equipment |
 | Switch | Pump, jet stream, auxiliary outputs (named after their PoolCop label, such as Pool Light) |
 | Select | Pump speed, valve position, filtration mode, forced filtration (24, 48 or 72 hours) |
 | Button | Clear alarms, stop backwash |
-| Map | Pool location |
+| Map | Pool location, named after the pool (a diagnostic entity; its state is the distance from home) |
 
 Temperatures, pressures and volumes start out in the units of your PoolCop app;
 you can change each sensor's unit in Home Assistant. Durations show as hours
 and minutes (2h 10m).
 
-The **Active alarm** sensor lists the current alarms in its attributes, each
-with its code, label, severity (`remind`, `warning`, `error` or `failure`) and
-description. Labels and descriptions come from PoolCop, in the language of
-your PoolCop account.
+The **Active alarm** sensor is on while PoolCop reports an alarm, and lists the
+current alarms in its attributes, each with its code, label, severity
+(`remind`, `warning`, `error` or `failure`) and description. Labels and
+descriptions come from PoolCop, in the language of your PoolCop account. The
+**Alarm severity** sensor shows the most serious one (`none` without alarms),
+for example to be notified only of errors and failures. PoolCop's list of
+alarms is read at startup and daily, and the last one read is kept for when
+PoolCop can't be reached.
 
 ## Actions
 

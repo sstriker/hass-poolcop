@@ -1097,23 +1097,31 @@ async def test_pool_refresh_respects_interval(mock_config_entry):
         api.get_pool.assert_awaited_once_with(_make_pool().id)
 
 
-async def test_alarm_catalog_refresh(mock_config_entry):
-    """The alarm catalog is read daily, retried after 30 minutes on failure."""
-    coord, api = _pool_refresh_coordinator(mock_config_entry)
-    catalog = AlarmCatalog.from_dict(
+def _catalog(label: str = "ORP low") -> AlarmCatalog:
+    return AlarmCatalog.from_dict(
         {
             "older": [
                 {
                     "code": "ORPLow",
                     "severity": "Warning",
-                    "label": "ORP low",
+                    "label": label,
                     "description": "",
                 }
             ],
             "poolCopInfinityPoolCopCoreOrSpaceProSpaceSatellite": [],
         }
     )
-    api.get_alarms.side_effect = [PoolCopClientError("500"), catalog, catalog]
+
+
+async def test_alarm_catalog_refresh(mock_config_entry):
+    """The alarm catalog is read at startup and daily; failures are retried."""
+    coord, api = _pool_refresh_coordinator(mock_config_entry)
+    api.get_alarms.side_effect = [
+        PoolCopClientError("500"),
+        _catalog(),
+        PoolCopClientError("500"),
+        _catalog(),
+    ]
     fake_time = MagicMock(wraps=time)
 
     with patch("custom_components.poolcop.coordinator.time", fake_time):
@@ -1121,23 +1129,82 @@ async def test_alarm_catalog_refresh(mock_config_entry):
         result = await coord._async_update_data()
         assert result.alarms == {}  # failed: no labels yet
 
-        fake_time.monotonic.return_value = 120.0 + 1799
+        # With no catalog at all, retried after 5 minutes
+        fake_time.monotonic.return_value = 120.0 + 299
         await coord._async_update_data()
         assert api.get_alarms.await_count == 1
 
-        fake_time.monotonic.return_value = 120.0 + 1800
+        now = 120.0 + 300
+        fake_time.monotonic.return_value = now
         result = await coord._async_update_data()
         assert api.get_alarms.await_count == 2
         assert result.alarms["ORPLow"].label == "ORP low"
 
-        fake_time.monotonic.return_value = 120.0 + 1800 + 86399
+        fake_time.monotonic.return_value = now + 86399
         result = await coord._async_update_data()
         assert api.get_alarms.await_count == 2
+
+        # The daily read fails: the catalog is kept, retried after 30 minutes
+        now += 86400
+        fake_time.monotonic.return_value = now
+        result = await coord._async_update_data()
+        assert api.get_alarms.await_count == 3
         assert result.alarms["ORPLow"].label == "ORP low"
 
-        fake_time.monotonic.return_value = 120.0 + 1800 + 86400
+        fake_time.monotonic.return_value = now + 1799
         await coord._async_update_data()
         assert api.get_alarms.await_count == 3
+
+        fake_time.monotonic.return_value = now + 1800
+        await coord._async_update_data()
+        assert api.get_alarms.await_count == 4
+
+
+async def test_alarm_catalog_stored(mock_config_entry):
+    """A newly read catalog is saved, and a stored one is used until read."""
+    coord, api = _pool_refresh_coordinator(mock_config_entry)
+    api.get_alarms.return_value = _catalog()
+    coord._last_save_time = time.monotonic()  # nothing else due for saving
+    coord._verified_key_fingerprint = coord._key_fingerprint
+
+    with patch.object(mock_config_entry, "async_create_background_task") as task:
+        await coord._async_update_data()
+    task.assert_called_once()
+    task.call_args.args[1].close()
+    await coord.async_save_learned_data()
+    saved = coord._store.async_save.await_args.args[0]
+    assert saved["alarm_catalog"]["older"][0]["label"] == "ORP low"
+
+    # After a restart, with the API failing, the stored catalog is used
+    other, other_api = _pool_refresh_coordinator(mock_config_entry)
+    other._store.async_load = AsyncMock(return_value=saved)
+    await other.async_load_learned_data()
+    other_api.get_alarms.side_effect = PoolCopClientError("500")
+    result = await other._async_update_data()
+    assert result.alarms["ORPLow"].label == "ORP low"
+
+
+async def test_alarm_catalog_unchanged_not_saved(mock_config_entry):
+    """Reading the same catalog again doesn't trigger a save."""
+    coord, api = _pool_refresh_coordinator(mock_config_entry)
+    coord._alarm_catalog = _catalog()
+    api.get_alarms.return_value = _catalog()
+    coord._last_save_time = time.monotonic()
+    coord._verified_key_fingerprint = coord._key_fingerprint
+    with patch.object(mock_config_entry, "async_create_background_task") as task:
+        await coord._async_update_data()
+    task.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [{"older": [{"code": "X", "bogus": 1}], "newer": []}, {"older": []}],
+)
+async def test_bad_stored_alarm_catalog_ignored(mock_config_entry, stored):
+    coord, _ = _pool_refresh_coordinator(mock_config_entry)
+    coord._store.async_load = AsyncMock(return_value={"alarm_catalog": stored})
+    await coord.async_load_learned_data()
+    assert coord._alarm_catalog is None
 
 
 # ------------------------------------------------------------------

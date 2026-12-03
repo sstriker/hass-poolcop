@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
-from aiopoolcop import Pool, PoolCopDevice
+from aiopoolcop import AlarmCatalog, Pool, PoolCopDevice
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -13,6 +13,7 @@ from custom_components.poolcop.coordinator import PoolCopData
 from custom_components.poolcop.sensor import (
     SENSORS,
     SETTINGS_SENSORS,
+    _alarm_severity_fn,
     _aux_timer_enabled_fn,
     _aux_timer_time_fn,
     _cycle_elapsed_time_fn,
@@ -1323,3 +1324,53 @@ async def test_cycle_times_in_whole_minutes():
         assert by_key["cycle_elapsed_time"].value_fn(data) == 137 / 60
         assert by_key["cycle_remaining_time"].value_fn(data) is None
         assert by_key["cycle_elapsed_time"].native_unit_of_measurement == "h"
+
+
+# ------------------------------------------------------------------
+# Alarm severity
+# ------------------------------------------------------------------
+
+
+def _severity_data(codes: list[str]) -> PoolCopData:
+    catalog = AlarmCatalog.from_dict(
+        {
+            "older": [
+                {
+                    "code": "Reminder",
+                    "severity": "Remind",
+                    "label": "",
+                    "description": "",
+                },
+                {
+                    "code": "ORPLow",
+                    "severity": "Warning",
+                    "label": "",
+                    "description": "",
+                },
+                {
+                    "code": "PumpFault",
+                    "severity": "Failure",
+                    "label": "",
+                    "description": "",
+                },
+            ],
+            "poolCopInfinityPoolCopCoreOrSpaceProSpaceSatellite": [],
+        }
+    )
+    device = PoolCopDevice.from_dict({"id": 1, "state": {"alarms": codes}})
+    return PoolCopData(device=device, alarms=catalog.for_model(""))
+
+
+@pytest.mark.parametrize(
+    ("codes", "expected"),
+    [
+        ([], "none"),
+        (["Reminder"], "remind"),
+        (["Reminder", "PumpFault", "ORPLow"], "failure"),
+        (["Unlisted", "ORPLow"], "warning"),
+        (["Unlisted"], None),  # active, but no known severity
+    ],
+)
+async def test_alarm_severity(codes, expected):
+    """The severity of the most serious active alarm."""
+    assert _alarm_severity_fn(_severity_data(codes)) == expected
