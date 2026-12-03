@@ -1,8 +1,8 @@
 <p align="center">
-  <picture>
+  <a href="https://www.poolcop.com"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sstriker/hass-poolcop/main/custom_components/poolcop/brand/dark_logo.png">
     <img alt="PoolCop" src="https://raw.githubusercontent.com/sstriker/hass-poolcop/main/custom_components/poolcop/brand/logo.png" height="64">
-  </picture>
+  </picture></a>
 </p>
 
 <h1 align="center">PoolCop for Home Assistant</h1>
@@ -15,7 +15,9 @@
 </p>
 
 Monitor and control your [PoolCop](https://www.poolcop.com) pool controller
-from Home Assistant, using the official PoolCop Client API.
+from Home Assistant, using the official PoolCop Client API. This is an
+independent community project, not an official PoolCop product (see the
+[disclaimer](#disclaimer)).
 
 - **Water quality:** temperature, pH, ORP, salt, chlorine, pressure and water
   level.
@@ -211,3 +213,18 @@ generate a new one in MyPoolCop.
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [DEVELOPMENT.md](DEVELOPMENT.md).
 The integration uses the [aiopoolcop](https://pypi.org/project/aiopoolcop/)
 library.
+
+## Disclaimer
+
+This integration is an independent, community-maintained project. It is not
+affiliated with, endorsed by or supported by PCFR, the maker of PoolCop. For
+help with the integration, use this repository's
+[issues](https://github.com/sstriker/hass-poolcop/issues), not PoolCop
+support.
+
+PoolCop, the PoolCop logo and related names are trademarks of PCFR. They are
+used here only to identify the products this integration works with.
+
+The integration can control pool equipment (pump, valve, filtration). It is
+provided "as is", without warranty of any kind, under the
+[Apache License 2.0](LICENSE); you use it at your own risk.
