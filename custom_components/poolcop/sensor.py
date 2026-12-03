@@ -1287,6 +1287,13 @@ class PoolCopSensorEntity(PoolCopEntity, SensorEntity):
         return self.entity_description.value_fn(self.coordinator.data)
 
     @property
+    def native_unit_of_measurement(self) -> str | None:
+        """Return the unit the API reports the value in."""
+        if (kind := self.entity_description.unit_kind) is not None:
+            return ha_unit(self.coordinator.api.units, kind)
+        return super().native_unit_of_measurement
+
+    @property
     def suggested_unit_of_measurement(self) -> str | None:
         """Suggest the unit chosen in the account's PoolCop app preferences."""
         kind = self.entity_description.unit_kind

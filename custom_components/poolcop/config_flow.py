@@ -46,6 +46,7 @@ from .const import (
     MAP_MODE_ATTENTION,
 )
 from .helpers import async_get_client
+from .units import FLOW_RATE, VOLUME, to_metric
 
 CONF_DEVICE_ID = "device_id"
 CONF_PUMP_SPEEDS = "pump_speeds"
@@ -203,18 +204,25 @@ class PoolCopConfigFlow(ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(str(device_id))
         self._abort_if_unique_id_configured()
 
+        client = async_get_client(self.hass, self._api_key)
         try:
-            device = await async_get_client(self.hass, self._api_key).get_device(
-                device_id
-            )
+            device = await client.get_device(device_id)
         except PoolCopClientError:
             LOGGER.exception("Error loading PoolCop %s", device_id)
             return self.async_abort(reason="cannot_connect")
 
         pool, nickname = self._devices[device_id]
         self._title = device.nickname or nickname or pool.nickname or "PoolCop"
-        self._pool_volume = device.settings.pool.volume
-        self._flowrate = device.settings.pool.estimated_flowrate or 0
+        volume = device.settings.pool.volume
+        self._pool_volume = (
+            round(to_metric(client.units, VOLUME, volume), 1) if volume else volume
+        )
+        self._flowrate = round(
+            to_metric(
+                client.units, FLOW_RATE, device.settings.pool.estimated_flowrate or 0
+            ),
+            1,
+        )
         filtrations = device.settings.filtrations
         if filtrations:
             self._pump_nb_speeds = min(

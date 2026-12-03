@@ -13,6 +13,7 @@ from custom_components.poolcop.units import (
     TEMPERATURE,
     VOLUME,
     ha_unit,
+    to_metric,
 )
 
 IMPERIAL = {
@@ -47,6 +48,22 @@ def test_ha_unit_defaults_to_metric(caplog):
     assert caplog.text.count("Unknown PoolCop pressure unit") == 1
 
 
+@pytest.mark.parametrize(
+    ("units", "kind", "value", "expected"),
+    [
+        ({}, PRESSURE, 62.7, 62.7),
+        ({PRESSURE: "kPa"}, PRESSURE, 62.7, 62.7),
+        ({PRESSURE: "bar"}, PRESSURE, 0.641, 64.1),
+        (IMPERIAL, TEMPERATURE, 77.0, 25.0),
+        (IMPERIAL, VOLUME, 20341.0, 77.0),
+        (IMPERIAL, FLOW_RATE, 44.0, 9.99),
+    ],
+)
+def test_to_metric(units, kind, value, expected):
+    """Values convert from the header's unit to metric."""
+    assert to_metric(units, kind, value) == pytest.approx(expected, rel=1e-3)
+
+
 async def test_sensors_follow_account_units(
     hass: HomeAssistant,
     mock_config_entry,
@@ -54,12 +71,12 @@ async def test_sensors_follow_account_units(
     mock_device_data,
     mock_pool_data,
 ):
-    """Values are metric; the account's units are suggested for display."""
+    """Values are in the account's units, which are also used for display."""
     hass.config.units = METRIC_SYSTEM
     mock_poolcop_api.units = IMPERIAL
-    mock_device_data["state"]["waterTemperature"] = 25.0
-    mock_device_data["state"]["pumpsInfo"][0]["pumpPressure"] = 62.7
-    mock_device_data["settings"]["pool"]["volume"] = 77
+    mock_device_data["state"]["waterTemperature"] = 77.0
+    mock_device_data["state"]["pumpsInfo"][0]["pumpPressure"] = 9.09
+    mock_device_data["settings"]["pool"]["volume"] = 20341
     mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
     mock_poolcop_api.get_pools.return_value = [Pool.from_dict(mock_pool_data)]
     mock_config_entry.add_to_hass(hass)
@@ -86,7 +103,66 @@ async def test_sensors_follow_account_units(
     assert float(volume.state) == pytest.approx(20341, rel=1e-3)
 
     coordinator = mock_config_entry.runtime_data
-    assert coordinator._pool_volume_m3() == 77
+    assert coordinator._pool_volume_m3() == pytest.approx(77, rel=1e-3)
+
+
+async def test_pressure_in_bar(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+):
+    """An account set to bar gets bar values (seen live in December 2026)."""
+    hass.config.units = METRIC_SYSTEM
+    mock_poolcop_api.units = {
+        TEMPERATURE: "Cel",
+        PRESSURE: "bar",
+        VOLUME: "m3",
+        FLOW_RATE: "m3/h",
+    }
+    mock_device_data["state"]["pumpsInfo"][0]["pumpPressure"] = 0.641
+    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
+    mock_poolcop_api.get_pools.return_value = [Pool.from_dict(mock_pool_data)]
+    mock_config_entry.add_to_hass(hass)
+    with patch(
+        "custom_components.poolcop.helpers.PoolCopClientAPI",
+        return_value=mock_poolcop_api,
+    ):
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    pressure = next(
+        s for s in hass.states.async_all("sensor") if s.entity_id.endswith("_pressure")
+    )
+    assert pressure.attributes["unit_of_measurement"] == "bar"
+    assert float(pressure.state) == pytest.approx(0.641)
+
+
+async def test_flow_meter_converted_to_metric(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+):
+    """Calculations use the flow meter reading in m³/h."""
+    mock_poolcop_api.units = IMPERIAL
+    mock_device_data["equipmentsInfo"]["hasFlowMeter"] = True
+    mock_device_data["state"]["flowVis"] = [{"flowRate": 44.0}]
+    device = PoolCopDevice.from_dict(mock_device_data)
+    mock_poolcop_api.get_device.return_value = device
+    mock_poolcop_api.get_pools.return_value = [Pool.from_dict(mock_pool_data)]
+    mock_config_entry.add_to_hass(hass)
+    with patch(
+        "custom_components.poolcop.helpers.PoolCopClientAPI",
+        return_value=mock_poolcop_api,
+    ):
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    coordinator = mock_config_entry.runtime_data
+    assert coordinator._flow_meter_rate(device) == pytest.approx(9.99, rel=1e-3)
 
 
 async def test_sensors_without_units_header(

@@ -40,9 +40,10 @@ def _pool(pool_id: int = 97138, devices=None, **overrides) -> Pool:
     return Pool.from_dict(data)
 
 
-def _mock_api(pools=None, device_data=None):
+def _mock_api(pools=None, device_data=None, units=None):
     """Create a mocked PoolCopClientAPI."""
     api = AsyncMock()
+    api.units = units or {}
     api.get_pools.return_value = [_pool()] if pools is None else pools
     api.get_device.return_value = PoolCopDevice.from_dict(
         device_data or MOCK_DEVICE_RESPONSE
@@ -241,6 +242,21 @@ async def test_user_flow_without_filtration_settings(
     assert result["step_id"] == "flow_rates"
     assert result["description_placeholders"]["pump_speeds"] == "1"
     assert result["description_placeholders"]["flowrate"] == "0"
+
+
+async def test_user_flow_converts_to_metric(hass: HomeAssistant, mock_setup_entry):
+    """The PoolCop's volume and flow rate are shown in m³ and m³/h."""
+    device_data = deepcopy(MOCK_DEVICE_RESPONSE)
+    device_data["settings"]["pool"]["volume"] = 20341
+    device_data["settings"]["pool"]["estimatedFlowrate"] = 44
+    api = _mock_api(
+        device_data=device_data,
+        units={"volume": "[gal_us]", "flowRate": "[gal_us]/min"},
+    )
+    result = await _start_with_key(hass, api)
+    assert result["step_id"] == "flow_rates"
+    assert result["description_placeholders"]["vol"] == "77.0"
+    assert result["description_placeholders"]["flowrate"] == "10.0"
 
 
 async def _start_reauth(hass: HomeAssistant, entry: MockConfigEntry):
