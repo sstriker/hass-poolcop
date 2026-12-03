@@ -698,6 +698,18 @@
           "error": "Error",
           "failure": "Failure"
         }
+      },
+      "waterlevel_height": {
+        "name": "Water level height"
+      },
+      "waterlevel_refill_level": {
+        "name": "Water level refill threshold"
+      },
+      "waterlevel_target_level": {
+        "name": "Water level target"
+      },
+      "waterlevel_high_level": {
+        "name": "Water level high threshold"
       }
     },
     "switch": {
@@ -706,6 +718,11 @@
       },
       "pump_switch": {
         "name": "Pump"
+      }
+    },
+    "valve": {
+      "water_valve": {
+        "name": "Water valve"
       }
     }
   },

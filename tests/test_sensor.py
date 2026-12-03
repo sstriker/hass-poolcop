@@ -1374,3 +1374,60 @@ def _severity_data(codes: list[str]) -> PoolCopData:
 async def test_alarm_severity(codes, expected):
     """The severity of the most serious active alarm."""
     assert _alarm_severity_fn(_severity_data(codes)) == expected
+
+
+# ------------------------------------------------------------------
+# Analog (hydrostatic pressure) water level
+# ------------------------------------------------------------------
+
+
+async def test_hydrostatic_water_level(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+):
+    """An analog water level sensor adds its level and thresholds in cm."""
+    mock_device_data["state"]["waterLevel"]["hydrostaticPressureWaterLevelMeasure"] = 77
+    mock_device_data["settings"]["waterLevel"]["hydrostaticPressureThresholds"] = {
+        "lowAlertOrRefillTrigger": 15,
+        "targetedLevel": 44,
+        "highAlertOrBackwashTrigger": 125,
+    }
+    await _setup_integration(
+        hass, mock_config_entry, mock_poolcop_api, mock_device_data, mock_pool_data
+    )
+    by_key = {
+        key: next(
+            s for s in hass.states.async_all("sensor") if s.entity_id.endswith(key)
+        )
+        for key in (
+            "water_level_height",
+            "water_level_refill_threshold",
+            "water_level_target",
+            "water_level_high_threshold",
+        )
+    }
+    assert float(by_key["water_level_height"].state) == 77
+    assert by_key["water_level_height"].attributes["unit_of_measurement"] == "cm"
+    assert float(by_key["water_level_refill_threshold"].state) == 15
+    assert float(by_key["water_level_target"].state) == 44
+    assert float(by_key["water_level_high_threshold"].state) == 125
+
+
+async def test_no_hydrostatic_water_level(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+):
+    """Without an analog sensor there are no cm sensors."""
+    await _setup_integration(
+        hass, mock_config_entry, mock_poolcop_api, mock_device_data, mock_pool_data
+    )
+    assert not any(
+        "water_level_height" in s.entity_id or "water_level_target" in s.entity_id
+        for s in hass.states.async_all("sensor")
+    )

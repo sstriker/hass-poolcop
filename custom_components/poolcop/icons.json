@@ -415,6 +415,18 @@
           "error": "mdi:alert-circle-outline",
           "failure": "mdi:alert-octagon"
         }
+      },
+      "waterlevel_height": {
+        "default": "mdi:waves-arrow-up"
+      },
+      "waterlevel_refill_level": {
+        "default": "mdi:arrow-collapse-vertical"
+      },
+      "waterlevel_target_level": {
+        "default": "mdi:arrow-collapse-vertical"
+      },
+      "waterlevel_high_level": {
+        "default": "mdi:arrow-collapse-vertical"
       }
     },
     "switch": {

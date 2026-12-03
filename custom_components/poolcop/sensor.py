@@ -17,6 +17,7 @@ from homeassistant.components.sensor import (
 from homeassistant.const import (
     EntityCategory,
     UnitOfElectricPotential,
+    UnitOfLength,
     UnitOfPressure,
     UnitOfTemperature,
     UnitOfTime,
@@ -1234,6 +1235,46 @@ TIMER_SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
 )
 
 
+def _hydrostatic_threshold(name: str) -> Callable[[PoolCopData], float | None]:
+    """Return a value_fn for one of the analog water level thresholds (cm)."""
+
+    def value(data: PoolCopData) -> float | None:
+        thresholds = data.device.settings.water_level.hydrostatic_pressure_thresholds
+        return getattr(thresholds, name) if thresholds is not None else None
+
+    return value
+
+
+# Only on PoolCops with an analog (hydrostatic pressure) water level sensor
+HYDROSTATIC_SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
+    PoolCopSensorEntityDescription(
+        key="waterlevel_height",
+        translation_key="waterlevel_height",
+        device_class=SensorDeviceClass.DISTANCE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfLength.CENTIMETERS,
+        suggested_display_precision=0,
+        value_fn=lambda data: data.device.state.water_level.hydrostatic_level,
+    ),
+    *(
+        PoolCopSensorEntityDescription(
+            key=f"waterlevel_{key}",
+            translation_key=f"waterlevel_{key}",
+            device_class=SensorDeviceClass.DISTANCE,
+            native_unit_of_measurement=UnitOfLength.CENTIMETERS,
+            suggested_display_precision=0,
+            entity_category=EntityCategory.DIAGNOSTIC,
+            value_fn=_hydrostatic_threshold(name),
+        )
+        for key, name in (
+            ("refill_level", "low_alert_or_refill_trigger"),
+            ("target_level", "targeted_level"),
+            ("high_level", "high_alert_or_backwash_trigger"),
+        )
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: PoolCopConfigEntry,
@@ -1261,6 +1302,14 @@ async def async_setup_entry(
         PoolCopSensorEntity(coordinator=coordinator, description=description)
         for description in SETTINGS_SENSORS
         if PoolCopEntity.is_component_installed(coordinator, description.key)
+    )
+
+    # Add analog water level sensors, if the PoolCop has one
+    entities.extend(
+        PoolCopSensorEntity(coordinator=coordinator, description=description)
+        for description in HYDROSTATIC_SENSORS
+        if PoolCopEntity.is_component_installed(coordinator, description.key)
+        and description.value_fn(coordinator.data) is not None
     )
 
     # Add timer sensors (cycle1, cycle2)
