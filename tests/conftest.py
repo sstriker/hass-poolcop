@@ -4,6 +4,7 @@ from copy import deepcopy
 from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
+from aiopoolcop import AlarmCatalog
 from homeassistant.const import CONF_API_KEY
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -57,6 +58,7 @@ MOCK_DEVICE_RESPONSE = {
     "installationDate": "2022-07-05T00:00:04+02:00",
     "connectionDate": "2026-04-04T16:00:59+02:00",
     "lastPing": "00:00:10.5820637",
+    "timezone": "Europe/Amsterdam",
     "isFullyConnected": True,
     "cloudAccessState": "Unlimited",
     "state": {
@@ -387,6 +389,7 @@ def mock_poolcop_api():
     api.units = {}
     api.get_device = AsyncMock()
     api.get_pools = AsyncMock()
+    api.get_alarms = AsyncMock(return_value=AlarmCatalog())
     api.set_pump = AsyncMock()
     api.set_pump_speed = AsyncMock()
     api.set_valve_position = AsyncMock()

@@ -155,10 +155,10 @@ async def test_learned_data_saved_periodically(coordinator, mock_config_entry):
 
 
 async def test_short_rate_limit_is_retried(coordinator, mock_poolcop_api):
-    """A 429 with a short Retry-After is waited out and retried once."""
+    """A 429 with a short wait is waited out (exactly) and retried once."""
     device = mock_poolcop_api.get_device.return_value
     mock_poolcop_api.get_device.side_effect = [
-        PoolCopClientRateLimitError("429", retry_after=1),
+        PoolCopClientRateLimitError("429", retry_after=1.872),
         device,
     ]
     sleeps: list[float] = []
@@ -169,7 +169,7 @@ async def test_short_rate_limit_is_retried(coordinator, mock_poolcop_api):
     with patch(f"{COORDINATOR}.asyncio.sleep", fake_sleep):
         data = await coordinator._async_update_data()
     assert data.device is device
-    assert sleeps == [1.5]
+    assert sleeps == [pytest.approx(1.972)]
     assert mock_poolcop_api.get_device.call_count == 2
 
 
