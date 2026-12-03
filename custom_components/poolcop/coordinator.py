@@ -1093,6 +1093,13 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             )
         )
 
+    async def set_water_valve(self, *, open_valve: bool) -> None:
+        """Open (refill) or close the water valve."""
+        await self._async_command(
+            lambda: self.api.set_water_valve(self.device_id, open_valve=open_valve),
+            pending=("water_valve", open_valve),
+        )
+
     async def set_jet_stream(self, on: bool) -> None:
         """Turn the jet stream on or off."""
         await self._async_command(

@@ -22,8 +22,8 @@ independent community project, not an official PoolCop product (see the
 - **Water quality:** temperature, pH, ORP, salt, chlorine, pressure and water
   level.
 - **Control:** pump on/off and speed, valve position, filtration mode and
-  cycles, forced filtration, auxiliary outputs, jet stream, backwash, clearing
-  alarms.
+  cycles, forced filtration, auxiliary outputs, jet stream, backwash, water
+  refill, clearing alarms.
 - **Filtration insight:** flow rate, filtered volume and turnovers today, and
   what the rest of the day's cycles will add.
 - **Alarms** with PoolCop's own label and severity, the pool on the map,
@@ -87,11 +87,12 @@ Entities only appear for equipment your PoolCop has.
 
 | Platform | Entities |
 | --- | --- |
-| Sensor | Water and air temperature, pH, ORP, pressure, water level, salt, chlorine, pump speed, valve position, running status, filtration mode and cycles, forced filtration time left, backwash and refill history, alarm severity, firmware |
+| Sensor | Water and air temperature, pH, ORP, pressure, water level (and its height in cm with an analog sensor), salt, chlorine, pump speed, valve position, running status, filtration mode and cycles, forced filtration time left, backwash and refill history, alarm severity, firmware |
 | Sensor (calculated) | Flow rate, filtered volume and turnovers today, planned remaining volume and turnovers, cycle elapsed and remaining time, predicted cycle end |
 | Binary sensor | Pump running, active alarm, inputs, water level, pool cover, read-only auxiliary outputs, installed equipment |
 | Switch | Pump, jet stream, auxiliary outputs (named after their PoolCop label, such as Pool Light) |
 | Select | Pump speed, valve position, filtration mode, forced filtration (24, 48 or 72 hours) |
+| Valve | Water valve (refill), with a water level system that can refill |
 | Button | Clear alarms, stop backwash |
 | Map | Pool location, named after the pool (a diagnostic entity; its state is the distance from home) |
 
