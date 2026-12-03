@@ -52,6 +52,7 @@ from .const import (
     STORAGE_VERSION,
     UPDATE_INTERVAL,
 )
+from .units import FLOW_RATE, VOLUME, to_metric
 
 # Mode name -> numeric ID mapping for cycle tracking.
 # The client API returns string running_status values; we map them to the
@@ -262,7 +263,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         if device.state.flow_vis:
             rate = device.state.flow_vis[0].flow_rate
             if rate is not None and rate > 0:
-                return rate
+                return to_metric(self.api.units, FLOW_RATE, rate)
         return None
 
     def _pool_volume_m3(self) -> float | None:
@@ -272,7 +273,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         volume = self.data.device.settings.pool.volume
         if not volume or volume <= 0:
             return None
-        return volume
+        return to_metric(self.api.units, VOLUME, volume)
 
     def get_current_flow_rate(self) -> float:
         """Return the current effective flow rate in m3/h.

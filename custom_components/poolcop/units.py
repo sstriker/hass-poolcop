@@ -1,11 +1,13 @@
 """Map the Client API's UCUM unit codes to Home Assistant units.
 
-The API names the units chosen in the account's PoolCop app preferences in a
-``units`` response header such as
-``temperature=Cel,pressure=kPa,volume=m3,flowRate=m3/h`` (UCUM codes). The
-values themselves are always metric (°C, kPa, m³, m³/h): an account set to bar
-still gets a filter pressure of 62.7. The header is only used to suggest the
-display unit.
+The API returns temperatures, pressures, volumes and flow rates in the units
+chosen in the account's PoolCop app preferences, and names them in a ``units``
+response header such as ``temperature=Cel,pressure=bar,volume=m3,flowRate=m3/h``
+(UCUM codes). Until December 2026 the values were always metric whatever the
+header said; without a header they are still taken as metric.
+
+Sensors report values in the header's unit. Calculations (filtered volume,
+turnovers) convert to metric with ``to_metric``.
 """
 
 from __future__ import annotations
@@ -18,6 +20,13 @@ from homeassistant.const import (
     UnitOfTemperature,
     UnitOfVolume,
     UnitOfVolumeFlowRate,
+)
+from homeassistant.util.unit_conversion import (
+    BaseUnitConverter,
+    PressureConverter,
+    TemperatureConverter,
+    VolumeConverter,
+    VolumeFlowRateConverter,
 )
 
 from .const import LOGGER
@@ -63,12 +72,19 @@ UCUM_UNITS: Final[dict[str, dict[str, str]]] = {
     },
 }
 
-# The units the API's values are in.
+# The units assumed without a header, and used for calculations.
 METRIC_UNITS: Final[dict[str, str]] = {
     TEMPERATURE: UnitOfTemperature.CELSIUS,
     PRESSURE: UnitOfPressure.KPA,
     VOLUME: UnitOfVolume.CUBIC_METERS,
     FLOW_RATE: UnitOfVolumeFlowRate.CUBIC_METERS_PER_HOUR,
+}
+
+_CONVERTERS: Final[dict[str, type[BaseUnitConverter]]] = {
+    TEMPERATURE: TemperatureConverter,
+    PRESSURE: PressureConverter,
+    VOLUME: VolumeConverter,
+    FLOW_RATE: VolumeFlowRateConverter,
 }
 
 _warned: set[tuple[str, str]] = set()
@@ -90,3 +106,11 @@ def ha_unit(units: Mapping[str, str], kind: str) -> str:
             )
         return METRIC_UNITS[kind]
     return unit
+
+
+def to_metric(units: Mapping[str, str], kind: str, value: float) -> float:
+    """Convert a value from the API's unit to the metric unit."""
+    unit = ha_unit(units, kind)
+    if unit == METRIC_UNITS[kind]:
+        return value
+    return _CONVERTERS[kind].convert(value, unit, METRIC_UNITS[kind])
