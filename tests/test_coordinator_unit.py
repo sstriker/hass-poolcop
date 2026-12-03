@@ -6,7 +6,13 @@ from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from aiopoolcop import Pool, PoolCopClientConnectionError, PoolCopDevice
+from aiopoolcop import (
+    AlarmCatalog,
+    Pool,
+    PoolCopClientConnectionError,
+    PoolCopClientError,
+    PoolCopDevice,
+)
 from conftest import MOCK_DEVICE_RESPONSE, MOCK_POOL_RESPONSE
 
 from custom_components.poolcop.coordinator import (
@@ -118,37 +124,53 @@ async def test_valve_id_no_pumps(mock_config_entry):
 
 
 # ------------------------------------------------------------------
-# _pool_timezone
+# _local_timezone
 # ------------------------------------------------------------------
 
 
-async def test_pool_timezone_valid(mock_config_entry):
+async def test_local_timezone_valid(mock_config_entry):
     hass = MagicMock()
     hass.data = {}
     coord = _make_coordinator(hass, mock_config_entry)
     coord._pool = _make_pool()
-    tz = coord._pool_timezone()
+    tz = coord._local_timezone()
     assert tz is not None
     assert str(tz) == "Europe/Amsterdam"
 
 
-async def test_pool_timezone_invalid(mock_config_entry):
+async def test_local_timezone_invalid(mock_config_entry):
     hass = MagicMock()
     hass.data = {}
     coord = _make_coordinator(hass, mock_config_entry)
     pool_data = deepcopy(MOCK_POOL_RESPONSE)
     pool_data["timezone"] = "Invalid/Zone"
     coord._pool = Pool.from_dict(pool_data)
-    tz = coord._pool_timezone()
+    tz = coord._local_timezone()
     assert tz is None
 
 
-async def test_pool_timezone_no_pool(mock_config_entry):
+async def test_local_timezone_no_pool(mock_config_entry):
     hass = MagicMock()
     hass.data = {}
     coord = _make_coordinator(hass, mock_config_entry)
     coord._pool = None
-    assert coord._pool_timezone() is None
+    assert coord._local_timezone() is None
+
+
+async def test_local_timezone_prefers_device(mock_config_entry):
+    """The device's own timezone wins over the pool's."""
+    hass = MagicMock()
+    hass.data = {}
+    coord = _make_coordinator(hass, mock_config_entry)
+    coord._pool = _make_pool()
+    coord.data = PoolCopData(
+        device=PoolCopDevice.from_dict({"id": 1, "timezone": "Europe/Paris"})
+    )
+    assert str(coord._local_timezone()) == "Europe/Paris"
+
+    # Without one (older API responses), the pool's is used
+    coord.data = PoolCopData(device=PoolCopDevice.from_dict({"id": 1}))
+    assert str(coord._local_timezone()) == "Europe/Amsterdam"
 
 
 # ------------------------------------------------------------------
@@ -340,6 +362,7 @@ async def test_get_remaining_cycle_seconds_until_midnight(
     data = deepcopy(MOCK_DEVICE_RESPONSE)
     data["settings"]["filtrations"][0]["timers"][0]["timeOn"] = time_on
     data["settings"]["filtrations"][0]["timers"][0]["timeOff"] = time_off
+    data["timezone"] = "UTC"  # the frozen time is UTC
     coord.data = PoolCopData(device=PoolCopDevice.from_dict(data))
     assert coord._get_remaining_cycle_seconds(0) == expected_hours * 3600
 
@@ -901,7 +924,7 @@ async def test_get_remaining_cycle_seconds_now_after_stop(mock_config_entry):
     coord.data = PoolCopData(device=PoolCopDevice.from_dict(data))
     coord._pool = _make_pool()
 
-    fake_now = dt(2026, 5, 25, 23, 0, 0, tzinfo=coord._pool_timezone())
+    fake_now = dt(2026, 5, 25, 23, 0, 0, tzinfo=coord._local_timezone())
     with _patch("custom_components.poolcop.coordinator.datetime") as mock_dt:
         mock_dt.now.return_value = fake_now
         mock_dt.side_effect = lambda *a, **kw: dt(*a, **kw)
@@ -922,7 +945,7 @@ async def test_get_remaining_cycle_seconds_now_before_start(mock_config_entry):
     coord._pool = _make_pool()
 
     # Timer 2: timeOn=08:00:00, timeOff=21:59:00. Set now to 06:00 (before start)
-    fake_now = dt(2026, 5, 25, 6, 0, 0, tzinfo=coord._pool_timezone())
+    fake_now = dt(2026, 5, 25, 6, 0, 0, tzinfo=coord._local_timezone())
     with _patch("custom_components.poolcop.coordinator.datetime") as mock_dt:
         mock_dt.now.return_value = fake_now
         mock_dt.side_effect = lambda *a, **kw: dt(*a, **kw)
@@ -1033,6 +1056,7 @@ def _pool_refresh_coordinator(mock_config_entry):
     api = AsyncMock()
     api.get_device.return_value = _make_device()
     api.get_pools.return_value = [_make_pool()]
+    api.get_alarms.return_value = AlarmCatalog()
     coord = _make_coordinator(hass, mock_config_entry, api)
     coord.data = PoolCopData(device=_make_device())
     coord._store = MagicMock()
@@ -1071,6 +1095,49 @@ async def test_pool_refresh_respects_interval(mock_config_entry):
         # Once known, the pool is refreshed by ID
         assert api.get_pools.await_count == 1
         api.get_pool.assert_awaited_once_with(_make_pool().id)
+
+
+async def test_alarm_catalog_refresh(mock_config_entry):
+    """The alarm catalog is read daily, retried after 30 minutes on failure."""
+    coord, api = _pool_refresh_coordinator(mock_config_entry)
+    catalog = AlarmCatalog.from_dict(
+        {
+            "older": [
+                {
+                    "code": "ORPLow",
+                    "severity": "Warning",
+                    "label": "ORP low",
+                    "description": "",
+                }
+            ],
+            "poolCopInfinityPoolCopCoreOrSpaceProSpaceSatellite": [],
+        }
+    )
+    api.get_alarms.side_effect = [PoolCopClientError("500"), catalog, catalog]
+    fake_time = MagicMock(wraps=time)
+
+    with patch("custom_components.poolcop.coordinator.time", fake_time):
+        fake_time.monotonic.return_value = 120.0
+        result = await coord._async_update_data()
+        assert result.alarms == {}  # failed: no labels yet
+
+        fake_time.monotonic.return_value = 120.0 + 1799
+        await coord._async_update_data()
+        assert api.get_alarms.await_count == 1
+
+        fake_time.monotonic.return_value = 120.0 + 1800
+        result = await coord._async_update_data()
+        assert api.get_alarms.await_count == 2
+        assert result.alarms["ORPLow"].label == "ORP low"
+
+        fake_time.monotonic.return_value = 120.0 + 1800 + 86399
+        result = await coord._async_update_data()
+        assert api.get_alarms.await_count == 2
+        assert result.alarms["ORPLow"].label == "ORP low"
+
+        fake_time.monotonic.return_value = 120.0 + 1800 + 86400
+        await coord._async_update_data()
+        assert api.get_alarms.await_count == 3
 
 
 # ------------------------------------------------------------------

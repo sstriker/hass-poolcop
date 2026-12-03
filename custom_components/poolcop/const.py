@@ -53,9 +53,11 @@ ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 # a command, so leave a margin.
 ENTITY_RATE_LIMIT = 12.0
 
-# A 429 whose Retry-After is at most this many seconds is waited out and the
-# request sent once more, instead of failing.
+# A 429 whose wait (the API's retryAfterMs) is at most this many seconds is
+# waited out and the request sent once more, instead of failing.
 RATE_LIMIT_RETRY_MAX = 5.0
+# Added to that wait, so the retry doesn't land on the window's edge.
+RATE_LIMIT_RETRY_MARGIN = 0.1
 
 # The PoolCop API has had outages of hours in which it rejects valid keys.
 # A key that has worked before is therefore never given up on: polling

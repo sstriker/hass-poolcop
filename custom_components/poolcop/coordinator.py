@@ -7,11 +7,13 @@ import hashlib
 import time
 import zoneinfo
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, NoReturn, cast
 
 from aiopoolcop import (
+    Alarm,
+    AlarmCatalog,
     FiltrationTimer,
     Pool,
     PoolCopClientAccessExpiredError,
@@ -47,6 +49,7 @@ from .const import (
     MAX_UPDATE_INTERVAL,
     MIN_UPDATE_INTERVAL,
     PENDING_COMMAND_TIMEOUT,
+    RATE_LIMIT_RETRY_MARGIN,
     RATE_LIMIT_RETRY_MAX,
     STORAGE_KEY,
     STORAGE_VERSION,
@@ -109,6 +112,11 @@ DEFAULT_CYCLE_DURATIONS: dict[int, int] = {
 # Interval for refreshing pool info (lat/lon/timezone) — 30 minutes.
 _POOL_REFRESH_INTERVAL = 1800
 
+# The alarm catalog only changes with new firmware: read it once a day, and
+# retry after 30 minutes if that fails.
+_ALARMS_REFRESH_INTERVAL = 86400
+_ALARMS_RETRY_INTERVAL = 1800
+
 # Interval for saving learned data — 1 hour.
 _SAVE_INTERVAL = 3600
 
@@ -134,6 +142,8 @@ class PoolCopData:
     device: PoolCopDevice
     pool: Pool | None = None
     cycle_status: dict[str, Any] | None = None
+    # The alarms this PoolCop can raise, by code (empty until fetched)
+    alarms: dict[str, Alarm] = field(default_factory=dict)
 
 
 class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
@@ -212,6 +222,10 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         self._pool_last_fetch: float | None = None
         self._last_save_time: float | None = None
 
+        # Alarm catalog cache; refreshed when monotonic() passes this
+        self._alarm_catalog: AlarmCatalog | None = None
+        self._alarms_next_fetch: float | None = None
+
     # ------------------------------------------------------------------
     # Helpers to extract numeric values from typed models
     # ------------------------------------------------------------------
@@ -243,11 +257,14 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             return None
         return VALVE_NAME_TO_ID.get(pump.valve_position)
 
-    def _pool_timezone(self) -> Any:
-        """Return a zoneinfo timezone from pool data, or None."""
-        if self._pool and self._pool.timezone:
+    def _local_timezone(self) -> Any:
+        """Return the PoolCop's timezone, or None if unknown."""
+        name = (self.data.device.timezone if self.data else None) or (
+            self._pool.timezone if self._pool else None
+        )
+        if name:
             try:
-                return zoneinfo.ZoneInfo(self._pool.timezone)
+                return zoneinfo.ZoneInfo(name)
             except ValueError, zoneinfo.ZoneInfoNotFoundError:
                 pass
         return None
@@ -368,7 +385,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             return 0.0
 
         try:
-            tz = self._pool_timezone()
+            tz = self._local_timezone()
             now = datetime.now(tz=tz)
 
             sh, sm, ss = map(int, start_str.split(":"))
@@ -489,7 +506,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
     def _remaining_hours_volume(self) -> float:
         """Calculate volume from remaining hours today x current flow rate."""
         try:
-            tz = self._pool_timezone()
+            tz = self._local_timezone()
             now = datetime.now(tz=tz) if tz else datetime.now()
             midnight = now.replace(
                 hour=0, minute=0, second=0, microsecond=0
@@ -667,7 +684,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
                     ):
                         raise
                     LOGGER.debug("Rate limited, retrying in %s s", err.retry_after)
-                    await asyncio.sleep(err.retry_after + 0.5)
+                    await asyncio.sleep(err.retry_after + RATE_LIMIT_RETRY_MARGIN)
                     return await func()
             finally:
                 self._last_device_call = time.monotonic()
@@ -764,6 +781,16 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         except PoolCopClientError:
             LOGGER.debug("Failed to refresh pool info", exc_info=True)
 
+    async def _async_refresh_alarms(self) -> None:
+        """Refresh the alarm catalog; failures keep the previous one."""
+        try:
+            self._alarm_catalog = await self.api.get_alarms()
+        except PoolCopClientError:
+            LOGGER.debug("Failed to read the alarm catalog", exc_info=True)
+            self._alarms_next_fetch = time.monotonic() + _ALARMS_RETRY_INTERVAL
+        else:
+            self._alarms_next_fetch = time.monotonic() + _ALARMS_REFRESH_INTERVAL
+
     async def _async_update_data(self) -> PoolCopData:
         """Fetch data from PoolCop Client API."""
         try:
@@ -813,6 +840,12 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         ):
             await self._async_refresh_pool()
 
+        if (
+            self._alarms_next_fetch is None
+            or time.monotonic() >= self._alarms_next_fetch
+        ):
+            await self._async_refresh_alarms()
+
         # Seed cycle durations from settings (only overrides defaults)
         self._seed_cycle_durations_from_settings(device)
 
@@ -820,6 +853,11 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             device=device,
             pool=self._pool,
             cycle_status=self._update_cycle_tracking(device),
+            alarms=(
+                self._alarm_catalog.for_model(device.version_info.model)
+                if self._alarm_catalog
+                else {}
+            ),
         )
 
         # Accumulate daily filtration volume

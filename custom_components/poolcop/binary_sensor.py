@@ -48,14 +48,27 @@ class PoolCopBinarySensorEntityDescription(
     extra_attrs_fn: Callable[[PoolCopData], dict[str, Any]] | None = None
 
 
+def _alarm_info(data: PoolCopData, code: str) -> dict[str, Any]:
+    """Describe an alarm code with PoolCop's label, severity and description.
+
+    Codes missing from PoolCop's alarm catalog (or before it has been read)
+    get a name derived from the code and no severity or description.
+    """
+    alarm = data.alarms.get(code)
+    return {
+        "code": code,
+        "label": (alarm.label if alarm else "") or alarm_display_name(code),
+        "severity": (alarm.severity.lower() if alarm else "") or None,
+        "description": (alarm.description if alarm else "") or None,
+    }
+
+
 def _alarm_attrs(data: PoolCopData) -> dict[str, Any]:
     """Return alarm attributes with resolved names for all active alarms."""
     alarms = data.device.state.alarms
     if not alarms:
         return {"alarm_count": 0, "alarms": []}
-    resolved = [
-        {"code": code, "description": alarm_display_name(code)} for code in alarms
-    ]
+    resolved = [_alarm_info(data, code) for code in alarms]
     first = resolved[0] if resolved else {}
     return {
         "alarm_count": len(resolved),

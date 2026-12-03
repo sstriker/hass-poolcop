@@ -26,7 +26,8 @@ independent community project, not an official PoolCop product (see the
   alarms.
 - **Filtration insight:** flow rate, filtered volume and turnovers today, and
   what the rest of the day's cycles will add.
-- **Alarms** in plain words, the pool on the map, diagnostics.
+- **Alarms** with PoolCop's own label and severity, the pool on the map,
+  diagnostics.
 - English and Dutch.
 
 > [!IMPORTANT]
@@ -95,7 +96,13 @@ Entities only appear for equipment your PoolCop has.
 | Map | Pool location |
 
 Temperatures, pressures and volumes start out in the units of your PoolCop app;
-you can change each sensor's unit in Home Assistant.
+you can change each sensor's unit in Home Assistant. Durations show as hours
+and minutes (2h 10m).
+
+The **Active alarm** sensor lists the current alarms in its attributes, each
+with its code, label, severity (`remind`, `warning`, `error` or `failure`) and
+description. Labels and descriptions come from PoolCop, in the language of
+your PoolCop account.
 
 ## Actions
 

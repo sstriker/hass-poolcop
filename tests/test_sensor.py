@@ -11,6 +11,8 @@ from homeassistant.helpers import entity_registry as er
 from custom_components.poolcop.const import DOMAIN
 from custom_components.poolcop.coordinator import PoolCopData
 from custom_components.poolcop.sensor import (
+    SENSORS,
+    SETTINGS_SENSORS,
     _aux_timer_enabled_fn,
     _aux_timer_time_fn,
     _cycle_elapsed_time_fn,
@@ -20,9 +22,9 @@ from custom_components.poolcop.sensor import (
     _filtration_timer_enabled_fn,
     _filtration_timer_time_fn,
     _is_cycle_mode,
+    _local_timezone,
     _parse_datetime,
     _parse_duration_seconds,
-    _pool_timezone,
     _setting_days,
     _setting_seconds,
     _slugify_enum,
@@ -602,25 +604,35 @@ async def test_aux_timer_time_not_found():
 
 
 # ------------------------------------------------------------------
-# _pool_timezone
+# _local_timezone
 # ------------------------------------------------------------------
 
 
-async def test_pool_timezone_with_pool():
+async def test_local_timezone_with_pool():
     """Pool with timezone returns it."""
     pool = Pool.from_dict({"id": 1, "timezone": "America/New_York"})
     data = PoolCopData(
         device=PoolCopDevice.from_dict({"id": 1, "state": {}}), pool=pool
     )
-    assert _pool_timezone(data) == "America/New_York"
+    assert _local_timezone(data) == "America/New_York"
 
 
-async def test_pool_timezone_no_pool():
+async def test_local_timezone_no_pool():
     """No pool returns 'UTC'."""
     data = PoolCopData(
         device=PoolCopDevice.from_dict({"id": 1, "state": {}}), pool=None
     )
-    assert _pool_timezone(data) == "UTC"
+    assert _local_timezone(data) == "UTC"
+
+
+async def test_local_timezone_prefers_device():
+    """The device's own timezone wins over the pool's."""
+    pool = Pool.from_dict({"id": 1, "timezone": "America/New_York"})
+    data = PoolCopData(
+        device=PoolCopDevice.from_dict({"id": 1, "timezone": "Europe/Paris"}),
+        pool=pool,
+    )
+    assert _local_timezone(data) == "Europe/Paris"
 
 
 # ------------------------------------------------------------------
@@ -889,7 +901,7 @@ async def test_ph_injection_duration_with_value(
     mock_device_data,
     mock_pool_data,
 ):
-    """pH injection duration shows seconds when value present."""
+    """pH injection duration is in minutes (shown as 5m 30s)."""
     mock_device_data["history"]["pHLastInjectionDuration"] = "00:05:30"
     await _setup_integration(
         hass, mock_config_entry, mock_poolcop_api, mock_device_data, mock_pool_data
@@ -899,7 +911,8 @@ async def test_ph_injection_duration_with_value(
         s for s in hass.states.async_all("sensor") if "ph_last_injection" in s.entity_id
     ]
     assert len(states) >= 1
-    assert int(states[0].state) == 330
+    assert float(states[0].state) == 5.5
+    assert states[0].attributes["unit_of_measurement"] == "min"
 
 
 async def test_ph_injection_duration_none(
@@ -941,7 +954,7 @@ async def test_disinfection_injection_duration_with_value(
         if "disinfection_last_injection" in s.entity_id
     ]
     assert len(states) >= 1
-    assert int(states[0].state) == 180
+    assert float(states[0].state) == 3.0
 
 
 async def test_disinfection_injection_not_installed(
@@ -1252,3 +1265,61 @@ async def test_speed_count():
     assert _speed_count("Speed3") == 3
     assert _speed_count("None") is None
     assert _speed_count(None) is None
+
+
+# ------------------------------------------------------------------
+# Durations: minutes and hours, which the frontend shows as 2m 30s / 2h 10m
+# ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "unit", "expected"),
+    [
+        ("filter_backwash_duration", "min", 2.5),  # 00:02:30
+        ("filter_rinse_duration", "min", 20 / 60),  # 00:00:20
+        ("ph_dosing_time", "min", 10),  # 00:10:00
+        ("waterlevel_draining_duration", "min", 100 / 60),  # 00:01:40
+        ("waterlevel_max_duration", "h", 130 / 60),  # 02:10:00
+        ("api_cycle_elapsed_time", "h", (5 * 3600 + 47 * 60 + 22) / 3600),
+        ("api_cycle_remaining_time", "h", (8 * 3600 + 11 * 60 + 38) / 3600),
+    ],
+)
+async def test_duration_units(key, unit, expected):
+    """Durations use minutes or hours, so the frontend splits them up."""
+    from copy import deepcopy
+
+    from conftest import MOCK_DEVICE_RESPONSE
+
+    raw = deepcopy(MOCK_DEVICE_RESPONSE)
+    filtration = raw["settings"]["filtrations"][0]
+    filtration["backwashDuration"] = "00:02:30"
+    filtration["rinseDuration"] = "00:00:20"
+    filtration["currentCycleElapsedTime"] = "05:47:22"
+    filtration["currentCycleRemainingTime"] = "08:11:38"
+    raw["settings"]["pH"]["maxDosingDuration"] = "00:10:00"
+    raw["settings"]["waterLevel"]["maxFillDuration"] = "02:10:00"
+    raw["settings"]["waterLevel"]["drainingDuration"] = "00:01:40"
+    data = PoolCopData(device=PoolCopDevice.from_dict(raw))
+
+    description = next(d for d in (*SENSORS, *SETTINGS_SENSORS) if d.key == key)
+    assert description.native_unit_of_measurement == unit
+    assert description.value_fn(data) == pytest.approx(expected)
+
+
+async def test_cycle_times_in_whole_minutes():
+    """Cycle elapsed/remaining are hours rounded to whole minutes."""
+    with (
+        patch(
+            "custom_components.poolcop.sensor._cycle_elapsed_time_fn",
+            return_value=8222.0,  # 2 h 17 min 2 s
+        ),
+        patch(
+            "custom_components.poolcop.sensor._cycle_time_remaining_fn",
+            return_value=None,
+        ),
+    ):
+        by_key = {d.key: d for d in SENSORS}
+        data = PoolCopData(device=PoolCopDevice.from_dict({"id": 1}))
+        assert by_key["cycle_elapsed_time"].value_fn(data) == 137 / 60
+        assert by_key["cycle_remaining_time"].value_fn(data) is None
+        assert by_key["cycle_elapsed_time"].native_unit_of_measurement == "h"

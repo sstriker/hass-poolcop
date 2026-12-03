@@ -117,6 +117,16 @@ def _setting_seconds(value: str | None) -> int | None:
         return None
 
 
+def _minutes(seconds: float | None) -> float | None:
+    """Return seconds as minutes, for durations the frontend shows as 2m 30s."""
+    return None if seconds is None else seconds / 60
+
+
+def _hours(seconds: float | None) -> float | None:
+    """Return seconds as hours, for durations the frontend shows as 2h 10m."""
+    return None if seconds is None else seconds / 3600
+
+
 def _setting_days(value: str | None) -> float | None:
     """Parse a settings TimeSpan to days."""
     seconds = _setting_seconds(value)
@@ -193,10 +203,8 @@ def _cycle_end_time_fn(data: PoolCopData) -> datetime | None:
         )
     if data.cycle_status and data.cycle_status.get("predicted_end") is not None:
         timestamp = data.cycle_status["predicted_end"]
-        pool_tz_name = data.pool.timezone if data.pool else None
-        tz_name = pool_tz_name or "UTC"
         try:
-            tz_info = zoneinfo.ZoneInfo(tz_name)
+            tz_info = zoneinfo.ZoneInfo(_local_timezone(data))
         except ValueError, zoneinfo.ZoneInfoNotFoundError:
             tz_info = zoneinfo.ZoneInfo("UTC")
         return datetime.fromtimestamp(timestamp, tz=tz_info)
@@ -257,9 +265,9 @@ def _time_str_to_time_today(time_str: str, timezone: str) -> datetime | None:
         return result
 
 
-def _pool_timezone(data: PoolCopData) -> str:
-    """Return pool timezone string or 'UTC'."""
-    return (data.pool.timezone if data.pool else None) or "UTC"
+def _local_timezone(data: PoolCopData) -> str:
+    """Return the PoolCop's IANA timezone, or 'UTC' if unknown."""
+    return data.device.timezone or (data.pool.timezone if data.pool else None) or "UTC"
 
 
 # ---------------------------------------------------------------------------
@@ -447,7 +455,7 @@ def _filtration_timer_time_fn(
         if not time_str:
             return None
         try:
-            timezone = _pool_timezone(data)
+            timezone = _local_timezone(data)
             return _time_str_to_time_today(time_str, timezone)
         except (KeyError, AttributeError, zoneinfo.ZoneInfoNotFoundError) as err:
             LOGGER.debug("Error creating timer time with timezone: %s", err)
@@ -495,7 +503,7 @@ def _aux_timer_time_fn(
                 if not time_str or time_str == "00:00:00":
                     return None
                 try:
-                    timezone = _pool_timezone(data)
+                    timezone = _local_timezone(data)
                     return _time_str_to_time_today(time_str, timezone)
                 except (
                     KeyError,
@@ -673,7 +681,7 @@ SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         translation_key="last_backwash",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda data: _parse_datetime(
-            data.device.history.last_backwash_date, _pool_timezone(data)
+            data.device.history.last_backwash_date, _local_timezone(data)
         ),
     ),
     PoolCopSensorEntityDescription(
@@ -681,7 +689,7 @@ SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         translation_key="last_refill",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda data: _parse_datetime(
-            data.device.history.last_refill_date, _pool_timezone(data)
+            data.device.history.last_refill_date, _local_timezone(data)
         ),
     ),
     PoolCopSensorEntityDescription(
@@ -689,25 +697,27 @@ SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         translation_key="last_ph_measure",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda data: _parse_datetime(
-            data.device.history.last_ph_measure_date, _pool_timezone(data)
+            data.device.history.last_ph_measure_date, _local_timezone(data)
         ),
     ),
     PoolCopSensorEntityDescription(
         key="ph_last_injection_duration",
         translation_key="ph_last_injection_duration",
         device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        value_fn=lambda data: _parse_duration_seconds(
-            data.device.history.ph_last_injection_duration
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value_fn=lambda data: _minutes(
+            _parse_duration_seconds(data.device.history.ph_last_injection_duration)
         ),
     ),
     PoolCopSensorEntityDescription(
         key="disinfection_last_injection_duration",
         translation_key="disinfection_last_injection_duration",
         device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        value_fn=lambda data: _parse_duration_seconds(
-            data.device.history.disinfection_last_injection_duration
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value_fn=lambda data: _minutes(
+            _parse_duration_seconds(
+                data.device.history.disinfection_last_injection_duration
+            )
         ),
     ),
     # Cycle tracking sensors
@@ -715,9 +725,10 @@ SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         key="cycle_elapsed_time",
         translation_key="cycle_elapsed_time",
         device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.MINUTES,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        # Whole minutes, so the state doesn't change on every update
         value_fn=lambda data: (
-            round(elapsed / 60)
+            round(elapsed / 60) / 60
             if (elapsed := _cycle_elapsed_time_fn(data)) is not None
             else None
         ),
@@ -726,9 +737,10 @@ SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         key="cycle_remaining_time",
         translation_key="cycle_remaining_time",
         device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.MINUTES,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        # Whole minutes, so the state doesn't change on every update
         value_fn=lambda data: (
-            round(remaining / 60)
+            round(remaining / 60) / 60
             if (remaining := _cycle_time_remaining_fn(data)) is not None
             else None
         ),
@@ -751,22 +763,26 @@ SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         key="api_cycle_elapsed_time",
         translation_key="api_cycle_elapsed_time",
         device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        value_fn=lambda data: _parse_duration_seconds(
-            _filtration(data).current_cycle_elapsed_time
-            if _filtration(data) is not None
-            else None
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        value_fn=lambda data: _hours(
+            _parse_duration_seconds(
+                _filtration(data).current_cycle_elapsed_time
+                if _filtration(data) is not None
+                else None
+            )
         ),
     ),
     PoolCopSensorEntityDescription(
         key="api_cycle_remaining_time",
         translation_key="api_cycle_remaining_time",
         device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        value_fn=lambda data: _parse_duration_seconds(
-            _filtration(data).current_cycle_remaining_time
-            if _filtration(data) is not None
-            else None
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        value_fn=lambda data: _hours(
+            _parse_duration_seconds(
+                _filtration(data).current_cycle_remaining_time
+                if _filtration(data) is not None
+                else None
+            )
         ),
     ),
     # Diagnostic: firmware and model
@@ -860,9 +876,9 @@ SETTINGS_SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
         device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        value_fn=lambda data: _setting_seconds(
-            _filtration_attr("backwash_duration")(data)
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value_fn=lambda data: _minutes(
+            _setting_seconds(_filtration_attr("backwash_duration")(data))
         ),
     ),
     PoolCopSensorEntityDescription(
@@ -871,9 +887,9 @@ SETTINGS_SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
         device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        value_fn=lambda data: _setting_seconds(
-            _filtration_attr("rinse_duration")(data)
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value_fn=lambda data: _minutes(
+            _setting_seconds(_filtration_attr("rinse_duration")(data))
         ),
     ),
     PoolCopSensorEntityDescription(
@@ -1043,9 +1059,9 @@ SETTINGS_SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
         device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        value_fn=lambda data: _setting_seconds(
-            data.device.settings.ph.max_dosing_duration
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value_fn=lambda data: _minutes(
+            _setting_seconds(data.device.settings.ph.max_dosing_duration)
         ),
     ),
     PoolCopSensorEntityDescription(
@@ -1106,9 +1122,9 @@ SETTINGS_SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
         device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        value_fn=lambda data: _setting_seconds(
-            data.device.settings.water_level.max_fill_duration
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        value_fn=lambda data: _hours(
+            _setting_seconds(data.device.settings.water_level.max_fill_duration)
         ),
     ),
     PoolCopSensorEntityDescription(
@@ -1117,9 +1133,9 @@ SETTINGS_SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
         device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        value_fn=lambda data: _setting_seconds(
-            data.device.settings.water_level.draining_duration
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value_fn=lambda data: _minutes(
+            _setting_seconds(data.device.settings.water_level.draining_duration)
         ),
     ),
     PoolCopSensorEntityDescription(
