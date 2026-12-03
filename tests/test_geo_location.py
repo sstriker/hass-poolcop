@@ -4,7 +4,9 @@ from unittest.mock import patch
 
 import pytest
 from aiopoolcop import Pool, PoolCopDevice
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.poolcop.const import (
@@ -57,6 +59,12 @@ async def test_geo_location_with_coords(
     assert state.attributes.get("latitude") == pytest.approx(52.165958, abs=1e-4)
     assert state.attributes.get("longitude") == pytest.approx(6.038603, abs=1e-4)
     assert state.state is not None
+    # Named after the pool, so several pools can be told apart, and
+    # diagnostic: its state is only the distance from home
+    assert state.attributes["friendly_name"].endswith("Striker")
+    entry = er.async_get(hass).async_get(state.entity_id)
+    assert entry is not None
+    assert entry.entity_category is EntityCategory.DIAGNOSTIC
 
 
 async def test_geo_location_no_pool(

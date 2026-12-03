@@ -6,6 +6,7 @@ import math
 from typing import Any, cast
 
 from homeassistant.components.geo_location import GeolocationEvent
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -75,7 +76,12 @@ class PoolCopGeoLocation(PoolCopEntity, GeolocationEvent):
         """Initialize the pool geo location."""
         super().__init__(
             coordinator=coordinator,
-            description=EntityDescription(key="pool_location", name="Pool"),
+            description=EntityDescription(
+                key="pool_location",
+                name="Pool",
+                # Its state is the distance from home; it's there for the map
+                entity_category=EntityCategory.DIAGNOSTIC,
+            ),
         )
         self._pool_lat = latitude
         self._pool_lon = longitude

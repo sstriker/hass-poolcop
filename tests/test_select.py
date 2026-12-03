@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from aiopoolcop import Pool, PoolCopDevice
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 
 async def _setup_integration(
@@ -185,6 +186,66 @@ async def test_pump_speed_pump_off_shows_none(
     states = [s for s in hass.states.async_all("select") if "pump_speed" in s.entity_id]
     assert len(states) >= 1
     assert states[0].state == "none"
+
+
+async def test_pump_speed_follows_pump_switch(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+):
+    """While a pump switch command is on its way, the speed follows it."""
+    mock_device_data["state"]["pumpsInfo"][0]["pumpState"] = False
+    coordinator = await _setup_integration(
+        hass, mock_config_entry, mock_poolcop_api, mock_device_data, mock_pool_data
+    )
+
+    def speed() -> str:
+        states = [
+            s for s in hass.states.async_all("select") if "pump_speed" in s.entity_id
+        ]
+        return states[0].state
+
+    # Switched on, not yet reported: the speed isn't known yet
+    coordinator.set_pending("pump", True)
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    assert speed() == "unknown"
+
+    # The PoolCop reports it running
+    mock_device_data["state"]["pumpsInfo"][0]["pumpState"] = True
+    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert speed() == "speed_1"
+
+    # Switched off: off at once
+    coordinator.set_pending("pump", False)
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    assert speed() == "none"
+
+
+async def test_pump_speed_is_a_control(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+):
+    """Pump speed is a control, not configuration."""
+    await _setup_integration(
+        hass, mock_config_entry, mock_poolcop_api, mock_device_data, mock_pool_data
+    )
+    entity_id = next(
+        s.entity_id
+        for s in hass.states.async_all("select")
+        if "pump_speed" in s.entity_id
+    )
+    entry = er.async_get(hass).async_get(entity_id)
+    assert entry is not None
+    assert entry.entity_category is None
 
 
 async def test_valve_position_no_pumps(

@@ -55,11 +55,22 @@ def _alarm_info(data: PoolCopData, code: str) -> dict[str, Any]:
     get a name derived from the code and no severity or description.
     """
     alarm = data.alarms.get(code)
+    if alarm is None:
+        return {
+            "code": code,
+            "label": alarm_display_name(code),
+            "severity": None,
+            "description": None,
+        }
+    # Some labels end in a full stop, and some labels and descriptions are
+    # just the code
+    label = alarm.label.strip().removesuffix(".").strip()
+    description = alarm.description.replace("\r\n", "\n").strip()
     return {
         "code": code,
-        "label": (alarm.label if alarm else "") or alarm_display_name(code),
-        "severity": (alarm.severity.lower() if alarm else "") or None,
-        "description": (alarm.description if alarm else "") or None,
+        "label": label if label and label != code else alarm_display_name(code),
+        "severity": alarm.severity.lower() or None,
+        "description": description if description != code else None,
     }
 
 

@@ -127,6 +127,28 @@ def _hours(seconds: float | None) -> float | None:
     return None if seconds is None else seconds / 3600
 
 
+# PoolCop alarm severities, least to most serious
+ALARM_SEVERITIES: tuple[str, ...] = ("remind", "warning", "error", "failure")
+
+
+def _alarm_severity_fn(data: PoolCopData) -> str | None:
+    """Return the most serious active alarm's severity, or 'none'.
+
+    Unknown (None) while alarms are active but none has a known severity,
+    such as before PoolCop's alarm list has ever been read.
+    """
+    codes = data.device.state.alarms
+    if not codes:
+        return "none"
+    levels = [
+        ALARM_SEVERITIES.index(severity)
+        for code in codes
+        if (alarm := data.alarms.get(code)) is not None
+        and (severity := alarm.severity.lower()) in ALARM_SEVERITIES
+    ]
+    return ALARM_SEVERITIES[max(levels)] if levels else None
+
+
 def _setting_days(value: str | None) -> float | None:
     """Parse a settings TimeSpan to days."""
     seconds = _setting_seconds(value)
@@ -744,6 +766,13 @@ SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
             if (remaining := _cycle_time_remaining_fn(data)) is not None
             else None
         ),
+    ),
+    PoolCopSensorEntityDescription(
+        key="alarm_severity",
+        translation_key="alarm_severity",
+        device_class=SensorDeviceClass.ENUM,
+        options=["none", *ALARM_SEVERITIES],
+        value_fn=_alarm_severity_fn,
     ),
     PoolCopSensorEntityDescription(
         key="cycle_predicted_end",

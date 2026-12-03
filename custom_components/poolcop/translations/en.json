@@ -109,7 +109,18 @@
   "entity": {
     "binary_sensor": {
       "active_alarm": {
-        "name": "Active Alarm"
+        "name": "Active Alarm",
+        "state_attributes": {
+          "severity": {
+            "name": "Severity",
+            "state": {
+              "remind": "Reminder",
+              "warning": "Warning",
+              "error": "Error",
+              "failure": "Failure"
+            }
+          }
+        }
       },
       "air_installed": {
         "name": "Air temperature sensor installed"
@@ -677,6 +688,16 @@
       },
       "aux_timer_start_time": {
         "name": "{aux} start time"
+      },
+      "alarm_severity": {
+        "name": "Alarm Severity",
+        "state": {
+          "none": "None",
+          "remind": "Reminder",
+          "warning": "Warning",
+          "error": "Error",
+          "failure": "Failure"
+        }
       }
     },
     "switch": {

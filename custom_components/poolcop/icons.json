@@ -405,6 +405,16 @@
       },
       "aux_timer_start_time": {
         "default": "mdi:clock-start"
+      },
+      "alarm_severity": {
+        "default": "mdi:alert-outline",
+        "state": {
+          "none": "mdi:check-circle-outline",
+          "remind": "mdi:bell-outline",
+          "warning": "mdi:alert-outline",
+          "error": "mdi:alert-circle-outline",
+          "failure": "mdi:alert-octagon"
+        }
       }
     },
     "switch": {

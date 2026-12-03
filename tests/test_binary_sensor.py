@@ -355,16 +355,34 @@ async def test_alarm_attrs_names(
     mock_pool_data,
 ):
     """Alarm codes get PoolCop's label, or a name derived from the code."""
-    mock_device_data["state"]["alarms"] = ["ORPLow", "PressureLow"]
+    mock_device_data["state"]["alarms"] = [
+        "ORPLow",
+        "PressureLow",
+        "PHLow",
+        "LegacyAutoChlorAcidDepleted",
+    ]
     mock_poolcop_api.get_alarms.return_value = AlarmCatalog.from_dict(
         {
+            # As the API returns them
             "older": [
                 {
                     "code": "ORPLow",
                     "severity": "Warning",
                     "label": "Redox trop bas",
                     "description": "La valeur redox est sous le seuil bas.",
-                }
+                },
+                {
+                    "code": "PHLow",
+                    "severity": "Error",
+                    "label": "pH is Low.",
+                    "description": "PHLow",
+                },
+                {
+                    "code": "LegacyAutoChlorAcidDepleted",
+                    "severity": "Remind",
+                    "label": "LegacyAutoChlorAcidDepleted",
+                    "description": "Acid container empty.\r\nReplace it.",
+                },
             ],
             "poolCopInfinityPoolCopCoreOrSpaceProSpaceSatellite": [],
         }
@@ -380,7 +398,7 @@ async def test_alarm_attrs_names(
     ]
     assert len(states) >= 1
     attrs = states[0].attributes
-    assert attrs["alarm_count"] == 2
+    assert attrs["alarm_count"] == 4
     alarms = attrs["alarms"]
     assert alarms[0] == {
         "code": "ORPLow",
@@ -394,6 +412,19 @@ async def test_alarm_attrs_names(
         "label": "Pressure Low",
         "severity": None,
         "description": None,
+    }
+    # Full stops and codes standing in for text are cleaned up
+    assert alarms[2] == {
+        "code": "PHLow",
+        "label": "pH is Low",
+        "severity": "error",
+        "description": None,
+    }
+    assert alarms[3] == {
+        "code": "LegacyAutoChlorAcidDepleted",
+        "label": "Legacy Auto Chlor Acid Depleted",
+        "severity": "remind",
+        "description": "Acid container empty.\nReplace it.",
     }
     # The first alarm is repeated at the top level
     assert attrs["label"] == "Redox trop bas"

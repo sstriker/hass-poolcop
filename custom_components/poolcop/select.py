@@ -68,13 +68,20 @@ async def _async_set_pump_speed(
 
 
 def _get_current_pump_speed(coordinator: PoolCopDataUpdateCoordinator) -> str | None:
-    """Get current pump speed as a string (None, Speed1-Speed8)."""
+    """Get current pump speed as a string (None, Speed1-Speed8).
+
+    Follows the pump switch while its command is on its way: off as soon as
+    the pump is switched off, and unknown after switching it on until the
+    PoolCop reports the speed it runs at.
+    """
     pumps = coordinator.data.device.state.pumps
     if not pumps:
         return None
     pump = pumps[0]
-    if not pump.pump_state:
+    if not coordinator.resolve_pending("pump", pump.pump_state):
         return "None"
+    if not pump.pump_state:
+        return None
     return pump.current_speed
 
 
@@ -185,7 +192,6 @@ async def async_setup_entry(
                     options=pump_speed_options,
                     async_set_fn=_async_set_pump_speed,
                     current_fn=_get_current_pump_speed,
-                    entity_category=EntityCategory.CONFIG,
                 ),
             )
         )

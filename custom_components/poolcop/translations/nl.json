@@ -109,7 +109,18 @@
   "entity": {
     "binary_sensor": {
       "active_alarm": {
-        "name": "Actief alarm"
+        "name": "Actief alarm",
+        "state_attributes": {
+          "severity": {
+            "name": "Ernst",
+            "state": {
+              "remind": "Herinnering",
+              "warning": "Waarschuwing",
+              "error": "Fout",
+              "failure": "Storing"
+            }
+          }
+        }
       },
       "air_installed": {
         "name": "Luchttemperatuursensor geïnstalleerd"
@@ -677,6 +688,16 @@
       },
       "aux_timer_start_time": {
         "name": "{aux} starttijd"
+      },
+      "alarm_severity": {
+        "name": "Alarmniveau",
+        "state": {
+          "none": "Geen",
+          "remind": "Herinnering",
+          "warning": "Waarschuwing",
+          "error": "Fout",
+          "failure": "Storing"
+        }
       }
     },
     "switch": {
