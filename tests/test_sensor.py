@@ -266,6 +266,20 @@ async def test_time_str_to_time_today_invalid_tz():
     assert result.hour == 14
 
 
+async def test_time_str_to_time_today_rolls_morning_to_tomorrow(freezer):
+    """A past morning time means tomorrow; a past afternoon time stays today."""
+    freezer.move_to("2026-12-05T20:00:00+00:00")
+    assert _time_str_to_time_today("06:30:00", "UTC") == datetime(
+        2026, 12, 6, 6, 30, tzinfo=UTC
+    )
+    assert _time_str_to_time_today("14:00:00", "UTC") == datetime(
+        2026, 12, 5, 14, 0, tzinfo=UTC
+    )
+    assert _time_str_to_time_today("21:00:00", "UTC") == datetime(
+        2026, 12, 5, 21, 0, tzinfo=UTC
+    )
+
+
 async def test_time_str_to_time_today_falsy_input():
     """Falsy or 00:00:00 returns None."""
     assert _time_str_to_time_today("", "UTC") is None
