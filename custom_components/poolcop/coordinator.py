@@ -1094,10 +1094,45 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         )
 
     async def set_water_valve(self, *, open_valve: bool) -> None:
-        """Open (refill) or close the water valve."""
-        await self._async_command(
-            lambda: self.api.set_water_valve(self.device_id, open_valve=open_valve),
-            pending=("water_valve", open_valve),
+        """Open (refill) or close the water valve.
+
+        PoolCop is asked first whether the valve can move, so a refusal comes
+        with its reason. The check and the command are one device call: the
+        API allows the command 1 s after the check, but a 429 retry resends
+        only the command.
+        """
+        checked = False
+
+        async def check_and_send() -> None:
+            nonlocal checked
+            if not checked:
+                checked = True
+                await self._async_check_water_valve(open_valve=open_valve)
+            await self.api.set_water_valve(self.device_id, open_valve=open_valve)
+
+        await self._async_command(check_and_send, pending=("water_valve", open_valve))
+
+    async def _async_check_water_valve(self, *, open_valve: bool) -> None:
+        """Raise if PoolCop says the water valve can't move now."""
+        try:
+            options = await self.api.get_water_valve_options(self.device_id)
+        except PoolCopClientError:
+            # The check only explains refusals; the command still decides
+            LOGGER.debug("Could not check the water valve", exc_info=True)
+            return
+        if open_valve:
+            allowed, reason = options.can_open, options.open_blocked_reason
+        else:
+            allowed, reason = options.can_close, options.close_blocked_reason
+        # Without a reason the command's own error says as much
+        if allowed or not reason:
+            return
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=(
+                "water_valve_cannot_open" if open_valve else "water_valve_cannot_close"
+            ),
+            translation_placeholders={"reason": reason},
         )
 
     async def set_jet_stream(self, on: bool) -> None:

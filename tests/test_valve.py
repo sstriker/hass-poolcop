@@ -3,7 +3,13 @@
 from unittest.mock import patch
 
 import pytest
-from aiopoolcop import Pool, PoolCopClientError, PoolCopDevice
+from aiopoolcop import (
+    Pool,
+    PoolCopClientError,
+    PoolCopClientRateLimitError,
+    PoolCopDevice,
+    WaterValveOptions,
+)
 from homeassistant.components.valve.const import ValveState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -135,3 +141,104 @@ async def test_water_valve_refused(
             "valve", "open_valve", {"entity_id": entity_id}, blocking=True
         )
     assert hass.states.get(entity_id).state == ValveState.CLOSED
+
+
+@pytest.mark.parametrize(
+    ("service", "options", "message"),
+    [
+        (
+            "open_valve",
+            WaterValveOptions(
+                can_close=True,
+                open_blocked_reason="A water level alarm is active.",
+            ),
+            "can't open the water valve now: A water level alarm is active.",
+        ),
+        (
+            "close_valve",
+            WaterValveOptions(
+                can_open=True, close_blocked_reason="The valve is measuring."
+            ),
+            "can't close the water valve now: The valve is measuring.",
+        ),
+    ],
+)
+async def test_water_valve_blocked(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+    service,
+    options,
+    message,
+):
+    """PoolCop's reason is shown and the command isn't sent."""
+    await _setup_integration(
+        hass, mock_config_entry, mock_poolcop_api, mock_device_data, mock_pool_data
+    )
+    entity_id = _valve_states(hass)[0].entity_id
+    mock_poolcop_api.get_water_valve_options.return_value = options
+    with (
+        patch("custom_components.poolcop.coordinator.asyncio.sleep"),
+        pytest.raises(HomeAssistantError, match=message),
+    ):
+        await hass.services.async_call(
+            "valve", service, {"entity_id": entity_id}, blocking=True
+        )
+    mock_poolcop_api.get_water_valve_options.assert_called_once_with(2478)
+    mock_poolcop_api.set_water_valve.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        {"side_effect": PoolCopClientError("Server error (502)")},
+        {"return_value": WaterValveOptions()},
+    ],
+    ids=["check_failed", "no_reason"],
+)
+async def test_water_valve_check_inconclusive(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+    check,
+):
+    """A failed check, or a refusal without a reason, leaves it to the command."""
+    await _setup_integration(
+        hass, mock_config_entry, mock_poolcop_api, mock_device_data, mock_pool_data
+    )
+    entity_id = _valve_states(hass)[0].entity_id
+    mock_poolcop_api.get_water_valve_options.configure_mock(**check)
+    with patch("custom_components.poolcop.coordinator.asyncio.sleep"):
+        await hass.services.async_call(
+            "valve", "open_valve", {"entity_id": entity_id}, blocking=True
+        )
+    mock_poolcop_api.set_water_valve.assert_called_once_with(2478, open_valve=True)
+
+
+async def test_water_valve_rate_limited_once(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+):
+    """A 429 on the command resends the command without checking again."""
+    await _setup_integration(
+        hass, mock_config_entry, mock_poolcop_api, mock_device_data, mock_pool_data
+    )
+    entity_id = _valve_states(hass)[0].entity_id
+    mock_poolcop_api.set_water_valve.side_effect = [
+        PoolCopClientRateLimitError("Rate limit", retry_after=1),
+        None,
+    ]
+    with patch("custom_components.poolcop.coordinator.asyncio.sleep"):
+        await hass.services.async_call(
+            "valve", "open_valve", {"entity_id": entity_id}, blocking=True
+        )
+    mock_poolcop_api.get_water_valve_options.assert_called_once_with(2478)
+    assert mock_poolcop_api.set_water_valve.call_count == 2
+    assert hass.states.get(entity_id).state == ValveState.OPEN

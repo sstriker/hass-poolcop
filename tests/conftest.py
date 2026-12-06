@@ -4,7 +4,7 @@ from copy import deepcopy
 from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
-from aiopoolcop import AlarmCatalog
+from aiopoolcop import AlarmCatalog, WaterValveOptions
 from homeassistant.const import CONF_API_KEY
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -401,6 +401,9 @@ def mock_poolcop_api():
     api.set_jet_stream = AsyncMock()
     api.stop_backwash = AsyncMock()
     api.set_water_valve = AsyncMock()
+    api.get_water_valve_options = AsyncMock(
+        return_value=WaterValveOptions(can_open=True, can_close=True)
+    )
     api.set_filtration_timer = AsyncMock()
     api.close = AsyncMock()
     return api
