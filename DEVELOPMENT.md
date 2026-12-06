@@ -13,7 +13,7 @@ This repository is set up to develop the PoolCop custom component using a Home A
 
 ## Local library development
 
-If you also have `python-aiopoolcop` checked out in `${HOME}/clones/python-aiopoolcop`, it is mounted into the container and installed editable. Changes to the library are reflected immediately without rebuilding.
+The devcontainer mounts the folder that holds this repository at `/workspaces`, so checkouts next to it are visible in the container. When creating the container, `.devcontainer/install_deps.py` installs each requirement from `manifest.json` in editable mode if a sibling checkout has the same project name in its `pyproject.toml` (for example `python-aiopoolcop` next to `hass-poolcop`), and from PyPI otherwise. Changes to the library are then reflected immediately without rebuilding.
 
 ## Pre-commit
 
