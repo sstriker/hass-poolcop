@@ -145,6 +145,37 @@ async def test_auth_error_working_key_keeps_polling(
     assert coordinator.update_interval == coordinator._poll_interval
 
 
+async def test_auth_error_during_reported_outage(
+    hass: HomeAssistant, mock_config_entry, mock_poolcop_api, mock_device_data
+):
+    """While PoolCop reports an outage, a rejected key is never questioned."""
+    coordinator = await _working_coordinator(
+        hass, mock_config_entry, mock_poolcop_api, mock_device_data
+    )
+    mock_poolcop_api.get_device.side_effect = PoolCopClientAuthError("403")
+    mock_poolcop_api.check_health.return_value = False
+    hass.data.setdefault(DATA_AUTH_FAILING_SINCE, {})[mock_config_entry.entry_id] = (
+        time.monotonic() - 2 * AUTH_REAUTH_NOTICE_AFTER
+    )
+
+    with pytest.raises(UpdateFailed) as err:
+        await coordinator._async_update_data()
+    assert err.value.translation_key == "api_outage"
+    assert coordinator.update_interval == timedelta(seconds=MAX_UPDATE_INTERVAL)
+    await hass.async_block_till_done()
+    assert not hass.config_entries.flow.async_progress()
+
+    # Once PoolCop reports itself up again, the key is questioned as before.
+    mock_poolcop_api.check_health.return_value = True
+    coordinator._last_device_call = None
+    with pytest.raises(UpdateFailed) as err:
+        await coordinator._async_update_data()
+    assert err.value.translation_key == "auth_retrying"
+    await hass.async_block_till_done()
+    flows = hass.config_entries.flow.async_progress()
+    assert [flow["context"]["source"] for flow in flows] == [SOURCE_REAUTH]
+
+
 async def test_user_started_reauth_is_not_withdrawn(
     hass: HomeAssistant, mock_config_entry, mock_poolcop_api, mock_device_data
 ):

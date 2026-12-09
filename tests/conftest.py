@@ -390,6 +390,7 @@ def mock_poolcop_api():
     api.get_device = AsyncMock()
     api.get_pools = AsyncMock()
     api.get_alarms = AsyncMock(return_value=AlarmCatalog())
+    api.check_health = AsyncMock(return_value=True)
     api.set_pump = AsyncMock()
     api.set_pump_speed = AsyncMock()
     api.set_valve_position = AsyncMock()

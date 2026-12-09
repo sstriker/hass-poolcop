@@ -733,6 +733,12 @@
     "auth_retrying": {
       "message": "De PoolCop API weigerde de API-sleutel, die eerder werkte; er wordt opnieuw geprobeerd"
     },
+    "api_outage": {
+      "message": "De PoolCop API meldt een storing; er wordt opnieuw geprobeerd"
+    },
+    "no_control_permission": {
+      "message": "PoolCop weigerde de opdracht: deze API-sleutel mag deze PoolCop bekijken, maar niet bedienen"
+    },
     "access_expired": {
       "message": "De PoolCop-cloudtoegang voor dit apparaat is verlopen"
     },

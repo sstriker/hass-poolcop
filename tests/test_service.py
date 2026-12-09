@@ -18,6 +18,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.poolcop.const import DOMAIN
+from custom_components.poolcop.coordinator import DATA_AUTH_FAILING_SINCE
 
 CLIENT = "custom_components.poolcop.helpers.PoolCopClientAPI"
 
@@ -234,6 +235,35 @@ async def test_command_errors(
     assert err.value.translation_key == translation_key
 
 
+@pytest.mark.parametrize(
+    ("key_verified", "reads_failing", "translation_key"),
+    [
+        (True, False, "no_control_permission"),
+        (False, False, "auth_failed"),
+        (True, True, "auth_failed"),
+    ],
+)
+async def test_command_refused_403(
+    hass: HomeAssistant,
+    coordinator,
+    mock_poolcop_api,
+    key_verified,
+    reads_failing,
+    translation_key,
+):
+    """A 403 on a command with a working key means no write permission."""
+    if not key_verified:
+        coordinator._verified_key_fingerprint = None
+    if reads_failing:
+        hass.data.setdefault(DATA_AUTH_FAILING_SINCE, {})[
+            coordinator.config_entry.entry_id
+        ] = 0.0
+    mock_poolcop_api.stop_backwash.side_effect = PoolCopClientAuthError("403")
+    with pytest.raises(HomeAssistantError) as err:
+        await _call(hass, "stop_backwash")
+    assert err.value.translation_key == translation_key
+
+
 async def test_command_auth_error_does_not_start_reauth(
     hass: HomeAssistant, coordinator, mock_poolcop_api
 ):
@@ -241,7 +271,7 @@ async def test_command_auth_error_does_not_start_reauth(
     mock_poolcop_api.clear_all_alarms.side_effect = PoolCopClientAuthError("403")
     with pytest.raises(HomeAssistantError) as err:
         await _call(hass, "clear_alarm")
-    assert err.value.translation_key == "auth_failed"
+    assert err.value.translation_key == "no_control_permission"
     await hass.async_block_till_done()
     assert not hass.config_entries.flow.async_progress()
 

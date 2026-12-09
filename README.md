@@ -167,7 +167,8 @@ automation:
   backwash).
 - **Outages:** if the PoolCop cloud is down, entities become unavailable and
   come back by themselves. You only need to re-enter the key if you replaced
-  or deleted it in MyPoolCop; Home Assistant asks after an hour.
+  or deleted it in MyPoolCop; Home Assistant asks after an hour, and not while
+  PoolCop reports an outage.
 - **Limitations:** ioniser and AutoChlor data aren't available in the Client
   API, and only the first pump and filtration system are supported. Filtered
   volume is as accurate as the flow rates you enter, unless a flow meter is
@@ -180,6 +181,7 @@ automation:
 | Entities unavailable | Check the [PoolCop status page](https://status.poolcop.net/status/poolcop-cloud) and whether your PoolCop is online in MyPoolCop. Outages clear by themselves. |
 | "Invalid API key" | Generate a key in [MyPoolCop](https://my.poolcop.com/profile/apikey). Keys from the old PoolCopilot don't work. |
 | "This API key cannot access this PoolCop" | Use a key from the account that owns the PoolCop. |
+| "This API key may view this PoolCop but not control it" | The account the key belongs to may only view this PoolCop. Use a key from an account that may control it, such as the owner's. |
 | Repair: "PoolCop cloud access expired" | Renew cloud access in MyPoolCop or with your dealer. |
 | A command doesn't seem to work | Wait 2 minutes, then check the command history in MyPoolCop. |
 
