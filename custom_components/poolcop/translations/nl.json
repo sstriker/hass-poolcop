@@ -221,6 +221,20 @@
         "name": "Terugspoelen stoppen"
       }
     },
+    "light": {
+      "dmx_light": {
+        "name": "Verlichting",
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "rainbow": "Regenboog",
+              "rainbow_slow": "Langzame regenboog",
+              "rainbow_fast": "Snelle regenboog"
+            }
+          }
+        }
+      }
+    },
     "select": {
       "filtration_mode": {
         "name": "Filtratiemodus",

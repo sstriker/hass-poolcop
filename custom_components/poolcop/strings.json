@@ -221,6 +221,20 @@
         "name": "Stop Backwash"
       }
     },
+    "light": {
+      "dmx_light": {
+        "name": "Lighting",
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "rainbow": "Rainbow",
+              "rainbow_slow": "Slow rainbow",
+              "rainbow_fast": "Fast rainbow"
+            }
+          }
+        }
+      }
+    },
     "select": {
       "filtration_mode": {
         "name": "Filtration Mode",
