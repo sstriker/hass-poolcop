@@ -759,6 +759,12 @@
     },
     "nothing_to_change": {
       "message": "Provide a filtration mode or at least one cycle setting"
+    },
+    "water_valve_cannot_open": {
+      "message": "PoolCop can't open the water valve now: {reason}"
+    },
+    "water_valve_cannot_close": {
+      "message": "PoolCop can't close the water valve now: {reason}"
     }
   },
   "issues": {

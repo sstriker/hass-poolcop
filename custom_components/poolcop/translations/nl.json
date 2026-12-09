@@ -759,6 +759,12 @@
     },
     "nothing_to_change": {
       "message": "Geef een filtratiemodus of minstens één cyclusinstelling op"
+    },
+    "water_valve_cannot_open": {
+      "message": "PoolCop kan de waterklep nu niet openen: {reason}"
+    },
+    "water_valve_cannot_close": {
+      "message": "PoolCop kan de waterklep nu niet sluiten: {reason}"
     }
   },
   "issues": {
