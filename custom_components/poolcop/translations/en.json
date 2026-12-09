@@ -733,6 +733,12 @@
     "auth_retrying": {
       "message": "The PoolCop API rejected the API key, which worked before; retrying"
     },
+    "api_outage": {
+      "message": "The PoolCop API reports an outage; retrying"
+    },
+    "no_control_permission": {
+      "message": "PoolCop refused the command: this API key may view this PoolCop but not control it"
+    },
     "access_expired": {
       "message": "The PoolCop cloud access for this device has expired"
     },

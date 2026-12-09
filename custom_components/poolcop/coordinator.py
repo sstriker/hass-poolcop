@@ -722,15 +722,15 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             self.config_entry.entry_id
         )
 
-    @callback
-    def _async_handle_auth_failure(self, err: PoolCopClientAuthError) -> NoReturn:
+    async def _async_handle_auth_failure(self, err: PoolCopClientAuthError) -> NoReturn:
         """Handle a rejected key without giving up on a key that worked.
 
         A key that has never worked (a typo, or a 2.x key after upgrading)
         needs replacing, so ask at once. A key that has worked before is most
         likely rejected because of an API outage: keep polling, and only offer
-        reauth after a long time. Polling continues meanwhile and the offer is
-        withdrawn once the key works again.
+        reauth after a long time, and not while PoolCop's health check reports
+        an outage. Polling continues meanwhile and the offer is withdrawn once
+        the key works again.
         """
         if self._verified_key_fingerprint != self._key_fingerprint:
             raise ConfigEntryAuthFailed(
@@ -739,6 +739,16 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         failing = self.hass.data.setdefault(DATA_AUTH_FAILING_SINCE, {})
         since = failing.setdefault(self.config_entry.entry_id, time.monotonic())
         self.update_interval = timedelta(seconds=MAX_UPDATE_INTERVAL)
+        if not await self.api.check_health():
+            LOGGER.warning(
+                "The PoolCop API reports an outage and rejected the API key; "
+                "retrying every %d s (%s)",
+                MAX_UPDATE_INTERVAL,
+                err,
+            )
+            raise UpdateFailed(
+                translation_domain=DOMAIN, translation_key="api_outage"
+            ) from err
         if time.monotonic() - since >= AUTH_REAUTH_NOTICE_AFTER:
             self.config_entry.async_start_reauth(self.hass)
         LOGGER.warning(
@@ -805,7 +815,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         try:
             device = await self._async_get_device()
         except PoolCopClientAuthError as err:
-            self._async_handle_auth_failure(err)
+            await self._async_handle_auth_failure(err)
         except PoolCopClientAccessExpiredError as err:
             ir.async_create_issue(
                 self.hass,
@@ -976,8 +986,15 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         try:
             await self._async_device_call(func, exempt=exempt)
         except PoolCopClientAuthError as err:
+            # A working key that is refused a command lacks write permission
+            # on this PoolCop (it may only view it).
+            key_works = (
+                self._verified_key_fingerprint == self._key_fingerprint
+                and self._auth_failing_since is None
+            )
             raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="auth_failed"
+                translation_domain=DOMAIN,
+                translation_key="no_control_permission" if key_works else "auth_failed",
             ) from err
         except PoolCopClientAccessExpiredError as err:
             raise HomeAssistantError(
