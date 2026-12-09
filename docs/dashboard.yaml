@@ -1,0 +1,164 @@
+# PoolCop dashboard for Home Assistant 2026.9 or newer.
+#
+# 1. Settings > Dashboards > Add dashboard > New dashboard from scratch.
+# 2. Open it, then: pencil (edit) > three dots > Raw configuration editor.
+# 3. Paste this file, and replace every 1234 with your PoolCop's number,
+#    as in its device name (PoolCop 1234).
+# 4. Remove the Water level or Lighting section if your PoolCop doesn't have
+#    that equipment, and save.
+#
+# Card names come from the entities, so they follow your language; the
+# section headings are plain text you can change.
+views:
+  - title: Pool
+    path: pool
+    icon: mdi:pool
+    type: sections
+    max_columns: 3
+    badges:
+      - type: entity
+        entity: sensor.poolcop_1234_running_status
+      - type: entity
+        entity: sensor.poolcop_1234_cycle_remaining_time
+      - type: entity
+        entity: binary_sensor.poolcop_1234_active_alarm
+        color: red
+        visibility:
+          - condition: state
+            entity: binary_sensor.poolcop_1234_active_alarm
+            state: "on"
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Water
+            icon: mdi:water
+          - type: tile
+            entity: sensor.poolcop_1234_water_temperature
+            name:
+              type: entity
+            features:
+              - type: trend-graph
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.poolcop_1234_ph
+            name:
+              type: entity
+            features:
+              - type: trend-graph
+          - type: tile
+            entity: sensor.poolcop_1234_oxidation_reduction_potential
+            name: ORP
+            features:
+              - type: trend-graph
+          - type: tile
+            entity: sensor.poolcop_1234_air_temperature
+            name:
+              type: entity
+          - type: tile
+            entity: sensor.poolcop_1234_pressure
+            name:
+              type: entity
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Filtration
+            icon: mdi:pump
+          - type: tile
+            entity: switch.poolcop_1234_pump
+            name:
+              type: entity
+            features:
+              - type: toggle
+          - type: tile
+            entity: select.poolcop_1234_pump_speed
+            name:
+              type: entity
+            features:
+              - type: select-options
+          - type: tile
+            entity: select.poolcop_1234_filtration_mode
+            name:
+              type: entity
+            features:
+              - type: select-options
+          - type: tile
+            entity: select.poolcop_1234_forced_filtration
+            name:
+              type: entity
+            features:
+              - type: select-options
+          - type: tile
+            entity: select.poolcop_1234_valve_position
+            name:
+              type: entity
+            features:
+              - type: select-options
+          - type: tile
+            entity: sensor.poolcop_1234_last_backwash
+            name:
+              type: entity
+
+      # Remove this section without a water level system.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Water level
+            icon: mdi:waves-arrow-up
+          - type: tile
+            entity: valve.poolcop_1234_water_valve
+            name:
+              type: entity
+            features:
+              - type: valve-open-close
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.poolcop_1234_water_level
+            name:
+              type: entity
+          - type: tile
+            entity: sensor.poolcop_1234_last_refill
+            name:
+              type: entity
+
+      # Remove this section without DMX lighting.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Lighting
+            icon: mdi:lightbulb
+          - type: tile
+            entity: light.poolcop_1234_lighting
+            name:
+              type: entity
+            features:
+              - type: light-brightness
+              - type: light-effect
+            grid_options:
+              columns: 12
+
+      # Only shown while PoolCop reports an alarm.
+      - type: grid
+        visibility:
+          - condition: state
+            entity: binary_sensor.poolcop_1234_active_alarm
+            state: "on"
+        cards:
+          - type: heading
+            heading: Alarm
+            icon: mdi:alert-outline
+          - type: tile
+            entity: sensor.poolcop_1234_alarm_severity
+            name:
+              type: entity
+            color: red
+          - type: tile
+            entity: button.poolcop_1234_clear_alarm
+            name:
+              type: entity
+            hide_state: true
+            features:
+              - type: button

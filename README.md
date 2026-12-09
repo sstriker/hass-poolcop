@@ -111,6 +111,22 @@ for example to be notified only of errors and failures. PoolCop's list of
 alarms is read at startup and daily, and the last one read is kept for when
 PoolCop can't be reached.
 
+## Dashboard
+
+![A PoolCop dashboard in Home Assistant](https://raw.githubusercontent.com/sstriker/hass-poolcop/main/docs/dashboard.png)
+
+[`docs/dashboard.yaml`](docs/dashboard.yaml) is a ready-made dashboard: water
+quality with 24-hour trends, the pump and filtration controls, the water valve
+and the lighting. An Alarm section appears while PoolCop reports an alarm.
+
+1. **Settings → Dashboards → Add dashboard → New dashboard from scratch**, and
+   name it, for example Pool.
+2. Open it, then **✏️ → ⋮ → Raw configuration editor**, and paste the file.
+3. Replace every `1234` with your PoolCop's number, as in its device name
+   (PoolCop 1234).
+4. Remove the Water level or Lighting section if your PoolCop doesn't have
+   that equipment, and save.
+
 ## Actions
 
 | Action | What it does |
