@@ -400,6 +400,7 @@ def mock_poolcop_api():
     api.set_pump_forced = AsyncMock()
     api.set_heating_setpoint = AsyncMock()
     api.set_jet_stream = AsyncMock()
+    api.set_dmx = AsyncMock()
     api.stop_backwash = AsyncMock()
     api.set_water_valve = AsyncMock()
     api.get_water_valve_options = AsyncMock(

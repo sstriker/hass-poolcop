@@ -14,6 +14,7 @@ from typing import Any, NoReturn, cast
 from aiopoolcop import (
     Alarm,
     AlarmCatalog,
+    DmxState,
     FiltrationTimer,
     Pool,
     PoolCopClientAccessExpiredError,
@@ -1150,6 +1151,25 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
                 "water_valve_cannot_open" if open_valve else "water_valve_cannot_close"
             ),
             translation_placeholders={"reason": reason},
+        )
+
+    async def set_dmx(self, requested: DmxState) -> None:
+        """Set the DMX lighting to the requested state.
+
+        PoolCop wants the color only for a static color and the cycle
+        duration only for the rainbow; turning off ignores everything else.
+        """
+        rainbow = requested.mode == "RainbowSynced"
+        await self._async_command(
+            lambda: self.api.set_dmx(
+                self.device_id,
+                on=requested.state,
+                mode=requested.mode,
+                brightness=round(requested.brightness),
+                color=None if rainbow else requested.color,
+                cycle_duration=requested.cycle_duration if rainbow else None,
+            ),
+            pending=("dmx", requested),
         )
 
     async def set_jet_stream(self, on: bool) -> None:

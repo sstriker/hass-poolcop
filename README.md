@@ -23,7 +23,7 @@ independent community project, not an official PoolCop product (see the
   level.
 - **Control:** pump on/off and speed, valve position, filtration mode and
   cycles, forced filtration, auxiliary outputs, jet stream, backwash, water
-  refill, clearing alarms.
+  refill, DMX lighting, clearing alarms.
 - **Filtration insight:** flow rate, filtered volume and turnovers today, and
   what the rest of the day's cycles will add.
 - **Alarms** with PoolCop's own label and severity, the pool on the map,
@@ -93,6 +93,7 @@ Entities only appear for equipment your PoolCop has.
 | Switch | Pump, jet stream, auxiliary outputs (named after their PoolCop label, such as Pool Light) |
 | Select | Pump speed, valve position, filtration mode, forced filtration (24, 48 or 72 hours) |
 | Valve | Water valve (refill), with a water level system that can refill |
+| Light | DMX lighting (PoolCop Infinity, Core and SPACE), with colour, brightness and a slow, normal or fast rainbow effect |
 | Button | Clear alarms, stop backwash |
 | Map | Pool location, named after the pool (a diagnostic entity; its state is the distance from home) |
 
@@ -161,10 +162,10 @@ automation:
 ## Good to know
 
 - **Updates:** the PoolCop is read every 15 seconds.
-- **Commands take 30 seconds to 2 minutes** to reach the PoolCop. Switches and
-  selects show the new state straight away, and the PoolCop can refuse a
-  command that doesn't fit what it's doing (such as a valve change during a
-  backwash).
+- **Commands take 30 seconds to 2 minutes** to reach the PoolCop. Switches,
+  selects and the light show the new state straight away, and the PoolCop can
+  refuse a command that doesn't fit what it's doing (such as a valve change
+  during a backwash).
 - **Outages:** if the PoolCop cloud is down, entities become unavailable and
   come back by themselves. You only need to re-enter the key if you replaced
   or deleted it in MyPoolCop; Home Assistant asks after an hour, and not while
