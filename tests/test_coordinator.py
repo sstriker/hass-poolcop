@@ -322,7 +322,7 @@ async def test_coordinator_clear_all_alarms(
 async def test_save_load_learned_data(
     hass: HomeAssistant, mock_config_entry, mock_poolcop_api
 ):
-    """Cycle durations round-trip through mocked storage."""
+    """Learned data round-trips through mocked storage; flow rates don't."""
     mock_config_entry.add_to_hass(hass)
     coordinator = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
 
@@ -333,7 +333,8 @@ async def test_save_load_learned_data(
     coordinator._store.async_save.assert_called_once()
     saved = coordinator._store.async_save.call_args[0][0]
     assert "cycle_durations" in saved
-    assert "flow_rates" in saved
+    # The options are the only source of the flow rates
+    assert "flow_rates" not in saved
     assert saved["daily_volume"] == 1.234
     assert saved["daily_volume_date"] == "2026-03-15"
 
@@ -349,7 +350,8 @@ async def test_save_load_learned_data(
     )
     await coordinator.async_load_learned_data()
     assert coordinator._cycle_durations[1] == 9999
-    assert coordinator.flow_rates[2] == 18.0
+    # Rates stored by older versions don't override the options
+    assert coordinator.flow_rates[2] == 15.0
     assert coordinator._daily_volume == 2.567
 
 

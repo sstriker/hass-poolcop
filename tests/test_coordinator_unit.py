@@ -794,7 +794,6 @@ async def test_save_and_load_learned_data(mock_config_entry):
     coord = _make_coordinator(hass, mock_config_entry)
     coord._daily_volume = 5.5
     coord._daily_volume_date = datetime.now().strftime("%Y-%m-%d")
-    coord.flow_rates = {1: 12.0}
 
     saved_data = {}
 
@@ -813,11 +812,9 @@ async def test_save_and_load_learned_data(mock_config_entry):
 
     # Reset state
     coord._daily_volume = 0
-    coord.flow_rates = {}
 
     await coord.async_load_learned_data()
     assert coord._daily_volume == 5.5
-    assert coord.flow_rates[1] == 12.0
 
 
 async def test_load_learned_data_stale_date(mock_config_entry):

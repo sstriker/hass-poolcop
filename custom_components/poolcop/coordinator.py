@@ -919,7 +919,6 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         """Save learned data to storage."""
         data = {
             "cycle_durations": self._cycle_durations,
-            "flow_rates": self.flow_rates,
             "daily_volume": self._daily_volume,
             "daily_volume_date": self._daily_volume_date,
             "verified_key": self._verified_key_fingerprint,
@@ -948,12 +947,6 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
                 for k, v in stored_data["cycle_durations"].items():
                     self._cycle_durations[int(k)] = int(v)
                 LOGGER.debug("Loaded saved cycle durations: %s", self._cycle_durations)
-
-            if "flow_rates" in stored_data:
-                # JSON serializes int keys as strings; convert back
-                for k, v in stored_data["flow_rates"].items():
-                    self.flow_rates[int(k)] = v
-                LOGGER.debug("Loaded saved flow rates: %s", self.flow_rates)
 
             if "daily_volume" in stored_data and "daily_volume_date" in stored_data:
                 today = datetime.now().strftime("%Y-%m-%d")

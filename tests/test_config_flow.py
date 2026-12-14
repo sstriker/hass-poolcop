@@ -380,6 +380,8 @@ async def test_options_flow(
         CONF_FLOW_RATE_2: 18.0,
         CONF_FLOW_RATE_3: 24.0,
     }
+    # The entry reloaded with the new rates, not the ones stored before
+    assert mock_config_entry.runtime_data.flow_rates == {1: 12.0, 2: 18.0, 3: 24.0}
 
 
 async def test_options_flow_single_speed_defaults_from_data(hass: HomeAssistant):
