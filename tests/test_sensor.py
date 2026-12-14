@@ -7,6 +7,7 @@ import pytest
 from aiopoolcop import AlarmCatalog, Pool, PoolCopDevice
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from custom_components.poolcop.const import DOMAIN
 from custom_components.poolcop.coordinator import PoolCopData
@@ -23,7 +24,6 @@ from custom_components.poolcop.sensor import (
     _filtration_timer_enabled_fn,
     _filtration_timer_time_fn,
     _is_cycle_mode,
-    _local_timezone,
     _parse_datetime,
     _parse_duration_seconds,
     _setting_days,
@@ -259,38 +259,31 @@ async def test_cycle_end_time_fn_not_in_cycle():
     assert _cycle_end_time_fn(data) is None
 
 
-async def test_time_str_to_time_today_invalid_tz():
-    """Invalid tz falls back to local timezone."""
-    result = _time_str_to_time_today("14:00:00", "Invalid/Timezone")
-    assert result is not None
-    assert result.hour == 14
-
-
 async def test_time_str_to_time_today_rolls_morning_to_tomorrow(freezer):
     """A past morning time means tomorrow; a past afternoon time stays today."""
     freezer.move_to("2026-12-05T20:00:00+00:00")
-    assert _time_str_to_time_today("06:30:00", "UTC") == datetime(
+    assert _time_str_to_time_today("06:30:00", UTC) == datetime(
         2026, 12, 6, 6, 30, tzinfo=UTC
     )
-    assert _time_str_to_time_today("14:00:00", "UTC") == datetime(
+    assert _time_str_to_time_today("14:00:00", UTC) == datetime(
         2026, 12, 5, 14, 0, tzinfo=UTC
     )
-    assert _time_str_to_time_today("21:00:00", "UTC") == datetime(
+    assert _time_str_to_time_today("21:00:00", UTC) == datetime(
         2026, 12, 5, 21, 0, tzinfo=UTC
     )
 
 
 async def test_time_str_to_time_today_falsy_input():
     """Falsy or 00:00:00 returns None."""
-    assert _time_str_to_time_today("", "UTC") is None
-    assert _time_str_to_time_today("00:00:00", "UTC") is None
-    assert _time_str_to_time_today(None, "UTC") is None
+    assert _time_str_to_time_today("", UTC) is None
+    assert _time_str_to_time_today("00:00:00", UTC) is None
+    assert _time_str_to_time_today(None, UTC) is None
 
 
 async def test_time_str_to_time_today_value_error():
     """Invalid time string returns None."""
-    assert _time_str_to_time_today("invalid", "UTC") is None
-    assert _time_str_to_time_today("not:a:time", "UTC") is None
+    assert _time_str_to_time_today("invalid", UTC) is None
+    assert _time_str_to_time_today("not:a:time", UTC) is None
 
 
 async def test_parse_datetime_none_and_empty():
@@ -310,23 +303,24 @@ async def test_parse_datetime_invalid_string():
     assert _parse_datetime("not-a-date") is None
 
 
-async def test_parse_datetime_invalid_timezone():
-    """Invalid tz name falls back to UTC."""
-    result = _parse_datetime("2026-05-16T22:28:00", "Invalid/TZ")
-    assert result is not None
-    assert result.tzinfo is not None
+async def test_parse_datetime_naive_defaults_to_utc():
+    """Without a timezone, a naive datetime is taken as UTC."""
+    result = _parse_datetime("2026-05-16T22:28:00")
+    assert result == datetime(2026, 5, 16, 22, 28, tzinfo=UTC)
 
 
 async def test_parse_datetime_naive_gets_pool_tz():
     """Naive datetime gets pool timezone applied."""
-    result = _parse_datetime("2026-05-16T22:28:00", "Europe/Amsterdam")
+    amsterdam = await dt_util.async_get_time_zone("Europe/Amsterdam")
+    result = _parse_datetime("2026-05-16T22:28:00", amsterdam)
     assert result is not None
     assert str(result.tzinfo) == "Europe/Amsterdam"
 
 
 async def test_parse_datetime_aware_kept():
     """Already-aware datetime is not changed."""
-    result = _parse_datetime("2026-05-16T22:28:00+05:00", "Europe/Amsterdam")
+    amsterdam = await dt_util.async_get_time_zone("Europe/Amsterdam")
+    result = _parse_datetime("2026-05-16T22:28:00+05:00", amsterdam)
     assert result is not None
     assert result.utcoffset().total_seconds() == 5 * 3600
 
@@ -383,7 +377,7 @@ async def test_cycle_end_time_fn_in_cycle():
 
 
 async def test_cycle_end_time_fn_invalid_tz():
-    """Invalid pool timezone falls back to UTC."""
+    """An unresolved timezone means UTC."""
     import time
 
     ts = time.time() + 3600
@@ -619,38 +613,6 @@ async def test_aux_timer_time_not_found():
 
 
 # ------------------------------------------------------------------
-# _local_timezone
-# ------------------------------------------------------------------
-
-
-async def test_local_timezone_with_pool():
-    """Pool with timezone returns it."""
-    pool = Pool.from_dict({"id": 1, "timezone": "America/New_York"})
-    data = PoolCopData(
-        device=PoolCopDevice.from_dict({"id": 1, "state": {}}), pool=pool
-    )
-    assert _local_timezone(data) == "America/New_York"
-
-
-async def test_local_timezone_no_pool():
-    """No pool returns 'UTC'."""
-    data = PoolCopData(
-        device=PoolCopDevice.from_dict({"id": 1, "state": {}}), pool=None
-    )
-    assert _local_timezone(data) == "UTC"
-
-
-async def test_local_timezone_prefers_device():
-    """The device's own timezone wins over the pool's."""
-    pool = Pool.from_dict({"id": 1, "timezone": "America/New_York"})
-    data = PoolCopData(
-        device=PoolCopDevice.from_dict({"id": 1, "timezone": "Europe/Paris"}),
-        pool=pool,
-    )
-    assert _local_timezone(data) == "Europe/Paris"
-
-
-# ------------------------------------------------------------------
 # Aux timer sensor creation (integration test for lines 950/953)
 # ------------------------------------------------------------------
 
@@ -736,48 +698,6 @@ async def test_aux_no_timers_no_sensors(
 # ------------------------------------------------------------------
 # Exception handlers in timer time functions (sensor.py lines 298-300, 346-354)
 # ------------------------------------------------------------------
-
-
-async def test_filtration_timer_time_tz_error():
-    """AttributeError in _time_str_to_time_today is caught, returns None."""
-    from copy import deepcopy
-    from unittest.mock import patch as _patch
-
-    from conftest import MOCK_DEVICE_RESPONSE
-
-    device = PoolCopDevice.from_dict(deepcopy(MOCK_DEVICE_RESPONSE))
-    data = PoolCopData(device=device, pool=Pool.from_dict({"id": 1, "timezone": "UTC"}))
-    fn = _filtration_timer_time_fn(0, "time_on")
-
-    with _patch(
-        "custom_components.poolcop.sensor._time_str_to_time_today",
-        side_effect=AttributeError("tz error"),
-    ):
-        result = fn(data)
-    assert result is None
-
-
-async def test_aux_timer_time_tz_error():
-    """AttributeError in _time_str_to_time_today for aux timer is caught."""
-    from copy import deepcopy
-    from unittest.mock import patch as _patch
-
-    from conftest import MOCK_DEVICE_RESPONSE
-
-    device_data = deepcopy(MOCK_DEVICE_RESPONSE)
-    device_data["settings"]["auxs"]["None"]["Aux4"]["timers"] = [
-        {"id": 1, "timeOn": "14:00:00", "timeOff": "18:00:00"}
-    ]
-    device = PoolCopDevice.from_dict(device_data)
-    data = PoolCopData(device=device, pool=Pool.from_dict({"id": 1, "timezone": "UTC"}))
-    fn = _aux_timer_time_fn("Aux4", 0, "time_on")
-
-    with _patch(
-        "custom_components.poolcop.sensor._time_str_to_time_today",
-        side_effect=KeyError("tz error"),
-    ):
-        result = fn(data)
-    assert result is None
 
 
 # ---------------------------------------------------------------------------

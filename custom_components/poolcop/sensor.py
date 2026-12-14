@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import zoneinfo
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
@@ -31,7 +30,6 @@ from homeassistant.util import dt as dt_util
 from .const import (
     AUX_FIXED_FUNCTION_LABELS,
     CYCLE_ACTIVE_MODES,
-    LOGGER,
     aux_display_name,
 )
 from .coordinator import (
@@ -70,7 +68,7 @@ class PoolCopSensorEntityDescription(
 # ---------------------------------------------------------------------------
 
 
-def _parse_datetime(value: str | None, tz_name: str = "UTC") -> datetime | None:
+def _parse_datetime(value: str | None, tz: tzinfo = dt_util.UTC) -> datetime | None:
     """Parse an ISO datetime string, guarding against epoch/reset timestamps.
 
     Naive datetimes are assumed to be in the given timezone (default UTC).
@@ -82,10 +80,6 @@ def _parse_datetime(value: str | None, tz_name: str = "UTC") -> datetime | None:
         if parsed.year < 2000:
             return None
         if parsed.tzinfo is None:
-            try:
-                tz = zoneinfo.ZoneInfo(tz_name)
-            except ValueError, zoneinfo.ZoneInfoNotFoundError:
-                tz = zoneinfo.ZoneInfo("UTC")
             parsed = parsed.replace(tzinfo=tz)
         return parsed
     except ValueError, TypeError:
@@ -226,11 +220,7 @@ def _cycle_end_time_fn(data: PoolCopData) -> datetime | None:
         )
     if data.cycle_status and data.cycle_status.get("predicted_end") is not None:
         timestamp = data.cycle_status["predicted_end"]
-        try:
-            tz_info = zoneinfo.ZoneInfo(_local_timezone(data))
-        except ValueError, zoneinfo.ZoneInfoNotFoundError:
-            tz_info = zoneinfo.ZoneInfo("UTC")
-        return datetime.fromtimestamp(timestamp, tz=tz_info)
+        return datetime.fromtimestamp(timestamp, tz=data.time_zone)
     return None
 
 
@@ -250,24 +240,13 @@ def _cycle_elapsed_time_fn(data: PoolCopData) -> float | None:
 # ---------------------------------------------------------------------------
 
 
-def _time_str_to_time_today(time_str: str, timezone: str) -> datetime | None:
+def _time_str_to_time_today(time_str: str, tz_info: tzinfo) -> datetime | None:
     """Convert a time string (HH:MM:SS) to a datetime object for today."""
     if not time_str or time_str == "00:00:00":
         return None
 
     try:
         hour, minute, second = map(int, time_str.split(":"))
-
-        tz_info: tzinfo
-        try:
-            tz_info = zoneinfo.ZoneInfo(timezone)
-        except ValueError, zoneinfo.ZoneInfoNotFoundError:
-            from datetime import timezone as dt_timezone
-            from time import localtime
-
-            utc_offset = -localtime().tm_gmtoff
-            tz_info = dt_timezone(timedelta(seconds=utc_offset))
-
         now = datetime.now(tz=tz_info)
         result = datetime(
             year=now.year,
@@ -282,15 +261,10 @@ def _time_str_to_time_today(time_str: str, timezone: str) -> datetime | None:
         # Handle case where the time is for tomorrow
         if result < now and hour < 12:
             result = result + timedelta(days=1)
-    except ValueError, TypeError, zoneinfo.ZoneInfoNotFoundError:
+    except ValueError, TypeError:
         return None
     else:
         return result
-
-
-def _local_timezone(data: PoolCopData) -> str:
-    """Return the PoolCop's IANA timezone, or 'UTC' if unknown."""
-    return data.device.timezone or (data.pool.timezone if data.pool else None) or "UTC"
 
 
 # ---------------------------------------------------------------------------
@@ -477,12 +451,7 @@ def _filtration_timer_time_fn(
         time_str = getattr(timer, field, None)
         if not time_str:
             return None
-        try:
-            timezone = _local_timezone(data)
-            return _time_str_to_time_today(time_str, timezone)
-        except (KeyError, AttributeError, zoneinfo.ZoneInfoNotFoundError) as err:
-            LOGGER.debug("Error creating timer time with timezone: %s", err)
-        return None
+        return _time_str_to_time_today(time_str, data.time_zone)
 
     return value_fn
 
@@ -525,16 +494,7 @@ def _aux_timer_time_fn(
                 time_str = getattr(timer, field, None)
                 if not time_str or time_str == "00:00:00":
                     return None
-                try:
-                    timezone = _local_timezone(data)
-                    return _time_str_to_time_today(time_str, timezone)
-                except (
-                    KeyError,
-                    AttributeError,
-                    zoneinfo.ZoneInfoNotFoundError,
-                ) as err:
-                    LOGGER.debug("Error creating aux timer time with timezone: %s", err)
-                return None
+                return _time_str_to_time_today(time_str, data.time_zone)
         return None
 
     return value_fn
@@ -704,7 +664,7 @@ SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         translation_key="last_backwash",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda data: _parse_datetime(
-            data.device.history.last_backwash_date, _local_timezone(data)
+            data.device.history.last_backwash_date, data.time_zone
         ),
     ),
     PoolCopSensorEntityDescription(
@@ -712,7 +672,7 @@ SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         translation_key="last_refill",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda data: _parse_datetime(
-            data.device.history.last_refill_date, _local_timezone(data)
+            data.device.history.last_refill_date, data.time_zone
         ),
     ),
     PoolCopSensorEntityDescription(
@@ -720,7 +680,7 @@ SENSORS: tuple[PoolCopSensorEntityDescription, ...] = (
         translation_key="last_ph_measure",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda data: _parse_datetime(
-            data.device.history.last_ph_measure_date, _local_timezone(data)
+            data.device.history.last_ph_measure_date, data.time_zone
         ),
     ),
     PoolCopSensorEntityDescription(

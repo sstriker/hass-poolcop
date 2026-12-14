@@ -14,6 +14,7 @@ from aiopoolcop import (
     PoolCopDevice,
 )
 from conftest import MOCK_DEVICE_RESPONSE, MOCK_POOL_RESPONSE
+from homeassistant.util import dt as dt_util
 
 from custom_components.poolcop.coordinator import (
     DEFAULT_CYCLE_DURATIONS,
@@ -133,20 +134,22 @@ async def test_local_timezone_valid(mock_config_entry):
     hass.data = {}
     coord = _make_coordinator(hass, mock_config_entry)
     coord._pool = _make_pool()
+    await coord._async_update_time_zone(PoolCopDevice.from_dict({"id": 1}))
     tz = coord._local_timezone()
     assert tz is not None
     assert str(tz) == "Europe/Amsterdam"
 
 
-async def test_local_timezone_invalid(mock_config_entry):
+@pytest.mark.parametrize("name", ["Invalid/Zone", "/etc/passwd"])
+async def test_local_timezone_invalid(mock_config_entry, name):
     hass = MagicMock()
     hass.data = {}
     coord = _make_coordinator(hass, mock_config_entry)
     pool_data = deepcopy(MOCK_POOL_RESPONSE)
-    pool_data["timezone"] = "Invalid/Zone"
+    pool_data["timezone"] = name
     coord._pool = Pool.from_dict(pool_data)
-    tz = coord._local_timezone()
-    assert tz is None
+    await coord._async_update_time_zone(PoolCopDevice.from_dict({"id": 1}))
+    assert coord._local_timezone() is None
 
 
 async def test_local_timezone_no_pool(mock_config_entry):
@@ -154,6 +157,7 @@ async def test_local_timezone_no_pool(mock_config_entry):
     hass.data = {}
     coord = _make_coordinator(hass, mock_config_entry)
     coord._pool = None
+    await coord._async_update_time_zone(PoolCopDevice.from_dict({"id": 1}))
     assert coord._local_timezone() is None
 
 
@@ -163,14 +167,29 @@ async def test_local_timezone_prefers_device(mock_config_entry):
     hass.data = {}
     coord = _make_coordinator(hass, mock_config_entry)
     coord._pool = _make_pool()
-    coord.data = PoolCopData(
-        device=PoolCopDevice.from_dict({"id": 1, "timezone": "Europe/Paris"})
+    await coord._async_update_time_zone(
+        PoolCopDevice.from_dict({"id": 1, "timezone": "Europe/Paris"})
     )
     assert str(coord._local_timezone()) == "Europe/Paris"
 
     # Without one (older API responses), the pool's is used
-    coord.data = PoolCopData(device=PoolCopDevice.from_dict({"id": 1}))
+    await coord._async_update_time_zone(PoolCopDevice.from_dict({"id": 1}))
     assert str(coord._local_timezone()) == "Europe/Amsterdam"
+
+
+async def test_local_timezone_resolved_once(mock_config_entry):
+    """The zone is looked up only when its name changes."""
+    hass = MagicMock()
+    hass.data = {}
+    coord = _make_coordinator(hass, mock_config_entry)
+    device = PoolCopDevice.from_dict({"id": 1, "timezone": "Europe/Paris"})
+    with patch(
+        "custom_components.poolcop.coordinator.dt_util.async_get_time_zone",
+        wraps=dt_util.async_get_time_zone,
+    ) as lookup:
+        await coord._async_update_time_zone(device)
+        await coord._async_update_time_zone(device)
+    lookup.assert_awaited_once_with("Europe/Paris")
 
 
 # ------------------------------------------------------------------

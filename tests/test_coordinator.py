@@ -16,6 +16,7 @@ from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.const import CONF_API_KEY
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import ConfigEntryAuthFailed, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from custom_components.poolcop.const import (
     AUTH_REAUTH_NOTICE_AFTER,
@@ -56,6 +57,28 @@ async def test_coordinator_update(
     assert data.device.id == 2478
     assert data.device.state.water_temperature == 27.2
     mock_poolcop_api.get_device.assert_called_once_with(2478)
+
+
+async def test_coordinator_update_time_zone(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+):
+    """The update carries the PoolCop's timezone, or UTC if it is unknown."""
+    mock_poolcop_api.get_pools.return_value = [Pool.from_dict(mock_pool_data)]
+    mock_config_entry.add_to_hass(hass)
+    coordinator = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
+
+    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
+    data = await coordinator._async_update_data()
+    assert str(data.time_zone) == "Europe/Amsterdam"
+
+    mock_device_data["timezone"] = "Not/AZone"
+    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
+    data = await coordinator._async_update_data()
+    assert data.time_zone is dt_util.UTC
 
 
 async def test_coordinator_connection_error(
