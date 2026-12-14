@@ -777,6 +777,12 @@
     "no_loaded_entries": {
       "message": "No PoolCop is loaded"
     },
+    "filtration_mode_required": {
+      "message": "PoolCop isn't in one of the filtration modes this action can keep, for example while filtration is forced. Choose a filtration mode"
+    },
+    "filtration_timers_unknown": {
+      "message": "The current filtration cycles haven't been read from PoolCop yet, so cycles left out can't keep their value. Try again after the next update"
+    },
     "nothing_to_change": {
       "message": "Provide a filtration mode or at least one cycle setting"
     },
@@ -902,7 +908,7 @@
         },
         "mode": {
           "name": "Mode",
-          "description": "The filtration mode. Defaults to the current mode."
+          "description": "The filtration mode. Defaults to the current mode; required while filtration is forced."
         },
         "cycle_1_enabled": {
           "name": "Cycle 1 enabled",

@@ -16,6 +16,7 @@ from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.const import CONF_API_KEY
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import ConfigEntryAuthFailed, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from custom_components.poolcop.const import (
     AUTH_REAUTH_NOTICE_AFTER,
@@ -56,6 +57,28 @@ async def test_coordinator_update(
     assert data.device.id == 2478
     assert data.device.state.water_temperature == 27.2
     mock_poolcop_api.get_device.assert_called_once_with(2478)
+
+
+async def test_coordinator_update_time_zone(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+):
+    """The update carries the PoolCop's timezone, or UTC if it is unknown."""
+    mock_poolcop_api.get_pools.return_value = [Pool.from_dict(mock_pool_data)]
+    mock_config_entry.add_to_hass(hass)
+    coordinator = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
+
+    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
+    data = await coordinator._async_update_data()
+    assert str(data.time_zone) == "Europe/Amsterdam"
+
+    mock_device_data["timezone"] = "Not/AZone"
+    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
+    data = await coordinator._async_update_data()
+    assert data.time_zone is dt_util.UTC
 
 
 async def test_coordinator_connection_error(
@@ -299,7 +322,7 @@ async def test_coordinator_clear_all_alarms(
 async def test_save_load_learned_data(
     hass: HomeAssistant, mock_config_entry, mock_poolcop_api
 ):
-    """Cycle durations round-trip through mocked storage."""
+    """Learned data round-trips through mocked storage; flow rates don't."""
     mock_config_entry.add_to_hass(hass)
     coordinator = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
 
@@ -310,7 +333,8 @@ async def test_save_load_learned_data(
     coordinator._store.async_save.assert_called_once()
     saved = coordinator._store.async_save.call_args[0][0]
     assert "cycle_durations" in saved
-    assert "flow_rates" in saved
+    # The options are the only source of the flow rates
+    assert "flow_rates" not in saved
     assert saved["daily_volume"] == 1.234
     assert saved["daily_volume_date"] == "2026-03-15"
 
@@ -326,7 +350,8 @@ async def test_save_load_learned_data(
     )
     await coordinator.async_load_learned_data()
     assert coordinator._cycle_durations[1] == 9999
-    assert coordinator.flow_rates[2] == 18.0
+    # Rates stored by older versions don't override the options
+    assert coordinator.flow_rates[2] == 15.0
     assert coordinator._daily_volume == 2.567
 
 

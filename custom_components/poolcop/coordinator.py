@@ -5,10 +5,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
-import zoneinfo
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from typing import Any, NoReturn, cast
 
 from aiopoolcop import (
@@ -29,13 +28,18 @@ from aiopoolcop import (
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
 from homeassistant.const import CONF_API_KEY
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    HomeAssistantError,
+    ServiceValidationError,
+)
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
 )
+from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .const import (
@@ -147,6 +151,8 @@ class PoolCopData:
     cycle_status: dict[str, Any] | None = None
     # The alarms this PoolCop can raise, by code (empty until fetched)
     alarms: dict[str, Alarm] = field(default_factory=dict)
+    # The PoolCop's time zone, resolved off the event loop (UTC if unknown)
+    time_zone: tzinfo = dt_util.UTC
 
 
 class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
@@ -225,6 +231,10 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         self._pool_last_fetch: float | None = None
         self._last_save_time: float | None = None
 
+        # The PoolCop's timezone (None if unknown) and the name it came from
+        self._time_zone: tzinfo | None = None
+        self._time_zone_name: str | None = None
+
         # Alarm catalog cache; refreshed when monotonic() passes this
         self._alarm_catalog: AlarmCatalog | None = None
         self._alarms_next_fetch: float | None = None
@@ -260,17 +270,26 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             return None
         return VALVE_NAME_TO_ID.get(pump.valve_position)
 
-    def _local_timezone(self) -> Any:
+    def _local_timezone(self) -> tzinfo | None:
         """Return the PoolCop's timezone, or None if unknown."""
-        name = (self.data.device.timezone if self.data else None) or (
-            self._pool.timezone if self._pool else None
-        )
+        return self._time_zone
+
+    async def _async_update_time_zone(self, device: PoolCopDevice) -> None:
+        """Resolve the PoolCop's timezone, preferring the device's own.
+
+        Loading a zone that isn't cached reads from disk, so this runs in
+        the update instead of while entities compute their state.
+        """
+        name = device.timezone or (self._pool.timezone if self._pool else None)
+        if name == self._time_zone_name:
+            return
+        self._time_zone_name = name
+        self._time_zone = None
         if name:
             try:
-                return zoneinfo.ZoneInfo(name)
-            except ValueError, zoneinfo.ZoneInfoNotFoundError:
-                pass
-        return None
+                self._time_zone = await dt_util.async_get_time_zone(name)
+            except ValueError:
+                LOGGER.debug("Ignoring invalid timezone %r", name)
 
     # ------------------------------------------------------------------
     # Flow rate / volume
@@ -866,6 +885,8 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         ):
             await self._async_refresh_alarms()
 
+        await self._async_update_time_zone(device)
+
         # Seed cycle durations from settings (only overrides defaults)
         self._seed_cycle_durations_from_settings(device)
 
@@ -878,6 +899,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
                 if self._alarm_catalog
                 else {}
             ),
+            time_zone=self._time_zone or dt_util.UTC,
         )
 
         # Accumulate daily filtration volume
@@ -901,7 +923,6 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         """Save learned data to storage."""
         data = {
             "cycle_durations": self._cycle_durations,
-            "flow_rates": self.flow_rates,
             "daily_volume": self._daily_volume,
             "daily_volume_date": self._daily_volume_date,
             "verified_key": self._verified_key_fingerprint,
@@ -930,12 +951,6 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
                 for k, v in stored_data["cycle_durations"].items():
                     self._cycle_durations[int(k)] = int(v)
                 LOGGER.debug("Loaded saved cycle durations: %s", self._cycle_durations)
-
-            if "flow_rates" in stored_data:
-                # JSON serializes int keys as strings; convert back
-                for k, v in stored_data["flow_rates"].items():
-                    self.flow_rates[int(k)] = v
-                LOGGER.debug("Loaded saved flow rates: %s", self.flow_rates)
 
             if "daily_volume" in stored_data and "daily_volume_date" in stored_data:
                 today = datetime.now().strftime("%Y-%m-%d")
@@ -1078,7 +1093,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         )
 
     async def set_filtration_timers(
-        self, mode: str, timers: Sequence[FiltrationTimer]
+        self, mode: str, timers: Sequence[FiltrationTimer] | None
     ) -> None:
         """Set the filtration mode and timers."""
         await self._async_command(
@@ -1092,8 +1107,14 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         """Return the current filtration timers with changes applied.
 
         ``changes`` maps a timer index (0 = cycle 1) to FiltrationTimer fields.
+        Changes are refused when the current timers weren't read, since the
+        timers left out would be sent as disabled.
         """
         filtrations = self.data.device.settings.filtrations
+        if changes and not filtrations:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="filtration_timers_unknown"
+            )
         timers = list(filtrations[0].timers) if filtrations else []
         for index in sorted(changes):
             while len(timers) <= index:
