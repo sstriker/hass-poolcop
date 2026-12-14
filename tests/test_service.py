@@ -187,25 +187,44 @@ async def test_set_filtration_timers_mode_and_new_timer(
     ]
 
 
-async def test_set_filtration_timers_forced_mode_defaults_to_timer(
+async def test_set_filtration_timers_forced_mode_needs_mode(
     hass: HomeAssistant, coordinator, mock_poolcop_api
 ):
-    """While forced, changing timers keeps the timer mode."""
+    """While forced, there is no mode to keep, so one must be given."""
     filtration = coordinator.data.device.settings.filtrations[0]
     object.__setattr__(filtration, "filtration_mode", "Forced24H")
-    await _call(hass, "set_filtration_timers", {"cycle_1_enabled": True})
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, "set_filtration_timers", {"cycle_1_enabled": True})
+    assert err.value.translation_key == "filtration_mode_required"
+    mock_poolcop_api.set_filtration_timer.assert_not_called()
+
+    await _call(
+        hass, "set_filtration_timers", {"mode": "timer", "cycle_1_enabled": True}
+    )
     assert mock_poolcop_api.set_filtration_timer.call_args.args == (2478, "Timer")
 
 
 async def test_set_filtration_timers_without_filtrations(
     hass: HomeAssistant, coordinator, mock_poolcop_api
 ):
-    """Without filtration settings the timer mode is used."""
+    """Without the current settings, cycle changes are refused."""
     coordinator.data.device.settings.filtrations.clear()
-    await _call(hass, "set_filtration_timers", {"cycle_1_enabled": True})
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, "set_filtration_timers", {"cycle_1_enabled": True})
+    assert err.value.translation_key == "filtration_mode_required"
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(
+            hass, "set_filtration_timers", {"mode": "timer", "cycle_1_enabled": True}
+        )
+    assert err.value.translation_key == "filtration_timers_unknown"
+    mock_poolcop_api.set_filtration_timer.assert_not_called()
+
+    # Only a mode is fine: no timer is sent that could overwrite another
+    await _call(hass, "set_filtration_timers", {"mode": "continuous"})
     args = mock_poolcop_api.set_filtration_timer.call_args
-    assert args.args == (2478, "Timer")
-    assert args.kwargs["timers"] == [FiltrationTimer(id=1, enabled=True)]
+    assert args.args == (2478, "Continuous")
+    assert args.kwargs["timers"] is None
 
 
 async def test_set_filtration_timers_nothing_to_change(

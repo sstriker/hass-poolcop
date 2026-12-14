@@ -200,12 +200,18 @@ async def _async_set_filtration_timers(
             translation_domain=DOMAIN, translation_key="nothing_to_change"
         )
     if mode is None:
+        # Keep the current mode; while forced, or unread, there is none to keep
         filtrations = coordinator.data.device.settings.filtrations
         current = filtrations[0].filtration_mode if filtrations else None
-        mode = current if current in FILTRATION_MODES else "Timer"
+        if current not in FILTRATION_MODES:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="filtration_mode_required"
+            )
+        mode = current
 
+    # Without timers to send, send none rather than an empty list
     await coordinator.set_filtration_timers(
-        mode, coordinator.filtration_timers_with(changes)
+        mode, coordinator.filtration_timers_with(changes) or None
     )
 
 

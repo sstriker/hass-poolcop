@@ -28,7 +28,11 @@ from aiopoolcop import (
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
 from homeassistant.const import CONF_API_KEY
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    HomeAssistantError,
+    ServiceValidationError,
+)
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import (
@@ -1089,7 +1093,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         )
 
     async def set_filtration_timers(
-        self, mode: str, timers: Sequence[FiltrationTimer]
+        self, mode: str, timers: Sequence[FiltrationTimer] | None
     ) -> None:
         """Set the filtration mode and timers."""
         await self._async_command(
@@ -1103,8 +1107,14 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         """Return the current filtration timers with changes applied.
 
         ``changes`` maps a timer index (0 = cycle 1) to FiltrationTimer fields.
+        Changes are refused when the current timers weren't read, since the
+        timers left out would be sent as disabled.
         """
         filtrations = self.data.device.settings.filtrations
+        if changes and not filtrations:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="filtration_timers_unknown"
+            )
         timers = list(filtrations[0].timers) if filtrations else []
         for index in sorted(changes):
             while len(timers) <= index:

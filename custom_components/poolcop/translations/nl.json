@@ -777,6 +777,12 @@
     "no_loaded_entries": {
       "message": "Er is geen PoolCop geladen"
     },
+    "filtration_mode_required": {
+      "message": "PoolCop staat niet in een filtratiemodus die deze actie kan behouden, bijvoorbeeld tijdens geforceerde filtratie. Kies een filtratiemodus"
+    },
+    "filtration_timers_unknown": {
+      "message": "De huidige filtratiecycli zijn nog niet van PoolCop gelezen, dus weggelaten cycli kunnen hun waarde niet behouden. Probeer het opnieuw na de volgende update"
+    },
     "nothing_to_change": {
       "message": "Geef een filtratiemodus of minstens één cyclusinstelling op"
     },
@@ -902,7 +908,7 @@
         },
         "mode": {
           "name": "Modus",
-          "description": "De filtratiemodus. Standaard de huidige modus."
+          "description": "De filtratiemodus. Standaard de huidige modus; verplicht tijdens geforceerde filtratie."
         },
         "cycle_1_enabled": {
           "name": "Cyclus 1 ingeschakeld",
