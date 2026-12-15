@@ -79,6 +79,12 @@ Requires Home Assistant 2026.9 or newer and a PoolCop with active cloud access.
 | Pool on the map | Always show the pool on the map, or only when it needs attention. |
 | Flow rate at speed 1–3 | The pump's flow rate per speed, in m³/h. |
 
+With a flow meter, the integration learns the flow rate at each speed from
+it, once the pump has run at that speed with water flowing. Run the pump at
+each speed for a few minutes, for example with the pump speed selector; until
+then, the rates above are used. If a speed has neither, PoolCop's estimated
+flow rate is used, then the rate learned at the nearest speed.
+
 To change the API key, choose **Reconfigure** on the entry.
 
 ## Entities
@@ -189,7 +195,8 @@ automation:
 - **Limitations:** ioniser and AutoChlor data aren't available in the Client
   API, and only the first pump and filtration system are supported. Filtered
   volume is as accurate as the flow rates you enter, unless a flow meter is
-  installed.
+  installed. With a flow meter, the planned volume for a speed becomes
+  accurate once the pump has run at that speed.
 
 ## Troubleshooting
 
