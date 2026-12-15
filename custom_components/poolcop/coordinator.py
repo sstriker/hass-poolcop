@@ -126,6 +126,8 @@ _ALARMS_FIRST_RETRY_INTERVAL = 300
 
 # Interval for saving learned data — 1 hour.
 _SAVE_INTERVAL = 3600
+# Weight of a new flow meter reading in the measured rate for its speed
+_MEASURED_FLOW_WEIGHT = 0.2
 
 ISSUE_ACCESS_EXPIRED = "cloud_access_expired"
 
@@ -205,6 +207,10 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             value = config_entry.options.get(key, config_entry.data.get(key))
             if value is not None:
                 self.flow_rates[speed] = value
+
+        # Flow meter rates measured per pump speed (m3/h), learned while the
+        # pump runs at that speed; kept apart from the configured flow_rates
+        self.measured_flow_rates: dict[int, float] = {}
 
         # Setup storage for persisting learned data
         self._store: Store[dict[str, Any]] = Store(
@@ -432,26 +438,55 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             max(0.0, (end - max(begin, now)).total_seconds()) for begin, end in periods
         )
 
-    def _get_flow_rate_for_speed(self, speed: int | None) -> float:
-        """Return flow rate for a given pump speed, with fallback.
+    def _record_measured_flow(self, device: PoolCopDevice) -> None:
+        """Learn the flow meter's rate for the speed the pump runs at."""
+        pump = self._pump(device)
+        if pump is None or not pump.pump_state:
+            return
+        valve_id = self._valve_id(device)
+        if valve_id is not None and valve_id not in (0, 4, 5):
+            return
+        speed = self._speed_level(device)
+        if not speed:
+            return
+        rate = self._flow_meter_rate(device)
+        if rate is None:
+            return
+        previous = self.measured_flow_rates.get(speed)
+        self.measured_flow_rates[speed] = round(
+            rate
+            if previous is None
+            else previous + _MEASURED_FLOW_WEIGHT * (rate - previous),
+            3,
+        )
 
-        Prefers physical flow meter when installed.
+    def _rate_for_speed(self, speed: int) -> float:
+        """Return the measured, else the configured, rate for a speed."""
+        return self.measured_flow_rates.get(speed) or self.flow_rates.get(speed, 0.0)
+
+    def _get_flow_rate_for_speed(self, speed: int | None) -> float:
+        """Return the flow rate to plan with for a pump speed.
+
+        The flow meter's live reading counts only for the speed the pump runs
+        at now; other speeds use the rate measured at that speed, else the
+        configured one.
         """
+        meter_rate = None
+        current_speed = None
         if self.data:
             meter_rate = self._flow_meter_rate(self.data.device)
-            if meter_rate is not None:
-                return meter_rate
-        if speed is not None:
-            rate = self.flow_rates.get(speed, 0.0)
-            if rate > 0:
-                return rate
-        # Fallback to current pump speed
-        if self.data:
             current_speed = self._speed_level(self.data.device)
-            if current_speed is not None:
-                return self.flow_rates.get(current_speed, 0.0)
+        if meter_rate is not None and (speed is None or speed == current_speed):
+            return meter_rate
+        if speed is not None and (rate := self._rate_for_speed(speed)) > 0:
+            return rate
+        if meter_rate is not None:
+            return meter_rate
+        # Fallback to current pump speed
+        if current_speed is not None:
+            return self._rate_for_speed(current_speed)
         # Last fallback: speed 1
-        return self.flow_rates.get(1, 0.0)
+        return self._rate_for_speed(1)
 
     @property
     def planned_remaining_volume(self) -> float:
@@ -904,6 +939,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
 
         # Accumulate daily filtration volume
         self._update_daily_volume()
+        self._record_measured_flow(device)
 
         # Save learned data periodically
         now = time.monotonic()
@@ -923,6 +959,7 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
         """Save learned data to storage."""
         data = {
             "cycle_durations": self._cycle_durations,
+            "measured_flow_rates": self.measured_flow_rates,
             "daily_volume": self._daily_volume,
             "daily_volume_date": self._daily_volume_date,
             "verified_key": self._verified_key_fingerprint,
@@ -951,6 +988,15 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
                 for k, v in stored_data["cycle_durations"].items():
                     self._cycle_durations[int(k)] = int(v)
                 LOGGER.debug("Loaded saved cycle durations: %s", self._cycle_durations)
+
+            if measured := stored_data.get("measured_flow_rates"):
+                # JSON serializes int keys as strings; convert back
+                try:
+                    self.measured_flow_rates = {
+                        int(k): float(v) for k, v in measured.items()
+                    }
+                except AttributeError, TypeError, ValueError:
+                    LOGGER.debug("Ignoring stored measured flow rates", exc_info=True)
 
             if "daily_volume" in stored_data and "daily_volume_date" in stored_data:
                 today = datetime.now().strftime("%Y-%m-%d")

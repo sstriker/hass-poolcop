@@ -1328,14 +1328,114 @@ async def test_get_current_flow_rate_fallback_when_meter_zero(mock_config_entry)
 
 
 async def test_get_flow_rate_for_speed_prefers_flow_meter(mock_config_entry):
-    """_get_flow_rate_for_speed returns flow meter reading over speed-based rate."""
+    """The live reading counts for the speed the pump runs at now (Speed1)."""
+    hass = MagicMock()
+    hass.data = {}
+    coord = _make_coordinator(hass, mock_config_entry)
+    coord.data = PoolCopData(device=_make_device_with_flow_meter(12.5))
+    assert coord._get_flow_rate_for_speed(1) == 12.5  # not Speed1=10.0
+    assert coord._get_flow_rate_for_speed(None) == 12.5
+
+
+async def test_get_flow_rate_for_speed_other_speed(mock_config_entry):
+    """Another speed uses its measured rate, else its configured one."""
+    hass = MagicMock()
+    hass.data = {}
+    coord = _make_coordinator(hass, mock_config_entry)
+    coord.data = PoolCopData(device=_make_device_with_flow_meter(12.5))
+    assert coord._get_flow_rate_for_speed(2) == 15.0  # configured
+    coord.measured_flow_rates[2] = 17.0
+    assert coord._get_flow_rate_for_speed(2) == 17.0  # measured
+    # Neither measured nor configured: the live reading beats nothing
+    assert coord._get_flow_rate_for_speed(4) == 12.5
+
+
+async def test_get_flow_rate_for_speed_measured_without_live_reading(
+    mock_config_entry,
+):
+    """With the pump off, the rate measured earlier is used."""
+    hass = MagicMock()
+    hass.data = {}
+    coord = _make_coordinator(hass, mock_config_entry)
+    coord.data = PoolCopData(device=_make_device())
+    coord.measured_flow_rates[1] = 11.0
+    assert coord._get_flow_rate_for_speed(1) == 11.0
+    assert coord._get_flow_rate_for_speed(None) == 11.0  # current speed
+
+
+async def test_record_measured_flow(mock_config_entry):
+    """Readings are learned per speed and smoothed."""
+    hass = MagicMock()
+    hass.data = {}
+    coord = _make_coordinator(hass, mock_config_entry)
+    coord._record_measured_flow(_make_device_with_flow_meter(12.5))
+    assert coord.measured_flow_rates == {1: 12.5}
+    coord._record_measured_flow(_make_device_with_flow_meter(17.5))
+    assert coord.measured_flow_rates == {1: 13.5}
+    # The configured rates are left alone
+    assert coord.flow_rates == {1: 10.0, 2: 15.0, 3: 20.0}
+
+    device = _make_device_with_flow_meter(20.0)
+    pump = device.state.pumps[0]
+    object.__setattr__(pump, "current_speed", "Speed3")
+    coord._record_measured_flow(device)
+    assert coord.measured_flow_rates == {1: 13.5, 3: 20.0}
+
+
+@pytest.mark.parametrize(
+    ("attr", "value"),
+    [("pump_state", False), ("valve_position", "Backwash"), ("current_speed", "")],
+)
+async def test_record_measured_flow_skipped(mock_config_entry, attr, value):
+    """Nothing is learned without water flowing through at a known speed."""
     hass = MagicMock()
     hass.data = {}
     coord = _make_coordinator(hass, mock_config_entry)
     device = _make_device_with_flow_meter(12.5)
-    coord.data = PoolCopData(device=device)
-    rate = coord._get_flow_rate_for_speed(2)
-    assert rate == 12.5  # flow meter, not Speed2=15.0
+    object.__setattr__(device.state.pumps[0], attr, value)
+    coord._record_measured_flow(device)
+    assert coord.measured_flow_rates == {}
+
+
+async def test_record_measured_flow_without_meter(mock_config_entry):
+    hass = MagicMock()
+    hass.data = {}
+    coord = _make_coordinator(hass, mock_config_entry)
+    coord._record_measured_flow(_make_device())
+    assert coord.measured_flow_rates == {}
+
+
+async def test_measured_flow_rates_stored(mock_config_entry):
+    """Measured rates round-trip through storage, with JSON string keys."""
+    hass = MagicMock()
+    hass.data = {}
+    coord = _make_coordinator(hass, mock_config_entry)
+    coord.measured_flow_rates = {2: 16.5}
+    saved: dict = {}
+
+    async def mock_save(data):
+        saved.update(data)
+
+    coord._store = MagicMock()
+    coord._store.async_save = mock_save
+    await coord.async_save_learned_data()
+    assert saved["measured_flow_rates"] == {2: 16.5}
+
+    async def mock_load():
+        return {"measured_flow_rates": {"2": 16.5}}
+
+    coord._store.async_load = mock_load
+    coord.measured_flow_rates = {}
+    await coord.async_load_learned_data()
+    assert coord.measured_flow_rates == {2: 16.5}
+
+    async def mock_load_bad():
+        return {"measured_flow_rates": {"two": "fast"}}
+
+    coord._store.async_load = mock_load_bad
+    coord.measured_flow_rates = {}
+    await coord.async_load_learned_data()
+    assert coord.measured_flow_rates == {}
 
 
 async def test_get_flow_rate_for_speed_fallback_no_meter(mock_config_entry):

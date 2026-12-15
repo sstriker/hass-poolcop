@@ -44,6 +44,9 @@ async def test_diagnostics_basic(
     assert "coordinator" in result
     assert "data" in result
     assert result["config_entry"]["version"] == 3
+    # Rates are configured and measured separately (no flow meter here)
+    assert result["coordinator"]["flow_rates"] == {1: 10.0, 2: 15.0, 3: 20.0}
+    assert result["coordinator"]["measured_flow_rates"] == {}
 
 
 async def test_diagnostics_redacts_api_key(

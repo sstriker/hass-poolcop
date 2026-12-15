@@ -41,6 +41,7 @@ async def async_get_config_entry_diagnostics(
         },
         "coordinator": {
             "flow_rates": coordinator.flow_rates,
+            "measured_flow_rates": coordinator.measured_flow_rates,
             "update_interval_seconds": (
                 coordinator.update_interval.total_seconds()
                 if coordinator.update_interval
