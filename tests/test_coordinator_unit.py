@@ -409,13 +409,27 @@ async def test_get_flow_rate_for_speed_known(mock_config_entry):
     assert coord._get_flow_rate_for_speed(2) == 15.0
 
 
-async def test_get_flow_rate_for_speed_fallback_to_current(mock_config_entry):
-    """Unknown speed falls back to current pump speed."""
+async def test_get_flow_rate_for_speed_estimated_fallback(mock_config_entry):
+    """A speed without a rate uses PoolCop's estimated flow rate."""
     hass = MagicMock()
     hass.data = {}
     coord = _make_coordinator(hass, mock_config_entry)
     coord.data = PoolCopData(device=_make_device())
-    assert coord._get_flow_rate_for_speed(99) == 10.0  # falls back to Speed1 current
+    assert coord._get_flow_rate_for_speed(5) == 9.0  # estimatedFlowrate
+
+
+async def test_get_flow_rate_for_speed_nearest_measured(mock_config_entry):
+    """Without an estimate, the rate measured at the nearest speed is used."""
+    hass = MagicMock()
+    hass.data = {}
+    coord = _make_coordinator(hass, mock_config_entry)
+    coord.data = PoolCopData(
+        device=_make_device({"settings.pool.estimatedFlowrate": 0})
+    )
+    assert coord._get_flow_rate_for_speed(5) == 0.0
+    coord.measured_flow_rates = {1: 8.0, 3: 14.0, 7: 22.0}
+    assert coord._get_flow_rate_for_speed(5) == 14.0  # 3 and 7 tie: lower
+    assert coord._get_flow_rate_for_speed(6) == 22.0
 
 
 async def test_get_flow_rate_for_speed_none(mock_config_entry):
@@ -428,12 +442,12 @@ async def test_get_flow_rate_for_speed_none(mock_config_entry):
 
 
 async def test_get_flow_rate_for_speed_last_fallback(mock_config_entry):
-    """No data at all falls back to speed 1."""
+    """No data and nothing measured gives no rate."""
     hass = MagicMock()
     hass.data = {}
     coord = _make_coordinator(hass, mock_config_entry)
     coord.data = None
-    assert coord._get_flow_rate_for_speed(None) == 10.0
+    assert coord._get_flow_rate_for_speed(None) == 0.0
 
 
 # ------------------------------------------------------------------
@@ -1328,13 +1342,19 @@ async def test_get_current_flow_rate_fallback_when_meter_zero(mock_config_entry)
 
 
 async def test_get_flow_rate_for_speed_prefers_flow_meter(mock_config_entry):
-    """The live reading counts for the speed the pump runs at now (Speed1)."""
+    """The live reading counts only for the speed the pump runs at now."""
     hass = MagicMock()
     hass.data = {}
-    coord = _make_coordinator(hass, mock_config_entry)
+    coord = _make_coordinator(hass, mock_config_entry, api=AsyncMock())
+    coord.flow_rates = {}
     coord.data = PoolCopData(device=_make_device_with_flow_meter(12.5))
-    assert coord._get_flow_rate_for_speed(1) == 12.5  # not Speed1=10.0
+    assert coord._get_flow_rate_for_speed(1) == 12.5  # runs at Speed1 now
     assert coord._get_flow_rate_for_speed(None) == 12.5
+    assert coord._get_flow_rate_for_speed(2) == 9.0  # estimate, not the reading
+    # Once learned (each update records it), the measured rate is used
+    coord._record_measured_flow(coord.data.device)
+    coord.flow_rates = {1: 10.0}
+    assert coord._get_flow_rate_for_speed(1) == 12.5
 
 
 async def test_get_flow_rate_for_speed_other_speed(mock_config_entry):
@@ -1346,8 +1366,8 @@ async def test_get_flow_rate_for_speed_other_speed(mock_config_entry):
     assert coord._get_flow_rate_for_speed(2) == 15.0  # configured
     coord.measured_flow_rates[2] = 17.0
     assert coord._get_flow_rate_for_speed(2) == 17.0  # measured
-    # Neither measured nor configured: the live reading beats nothing
-    assert coord._get_flow_rate_for_speed(4) == 12.5
+    # Neither measured nor configured: PoolCop's estimate, not the reading
+    assert coord._get_flow_rate_for_speed(4) == 9.0
 
 
 async def test_get_flow_rate_for_speed_measured_without_live_reading(

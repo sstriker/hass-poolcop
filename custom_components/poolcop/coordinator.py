@@ -460,33 +460,52 @@ class PoolCopDataUpdateCoordinator(DataUpdateCoordinator[PoolCopData]):
             3,
         )
 
-    def _rate_for_speed(self, speed: int) -> float:
-        """Return the measured, else the configured, rate for a speed."""
-        return self.measured_flow_rates.get(speed) or self.flow_rates.get(speed, 0.0)
+    def _estimated_flow_rate(self) -> float | None:
+        """Return PoolCop's own estimated flow rate in m3/h, if set."""
+        if self.data is None:
+            return None
+        rate = self.data.device.settings.pool.estimated_flowrate
+        if not rate or rate <= 0:
+            return None
+        return to_metric(self.api.units, FLOW_RATE, rate)
+
+    def _nearest_measured_rate(self, speed: int | None) -> float | None:
+        """Return the rate measured at the speed closest to the given one."""
+        if not self.measured_flow_rates:
+            return None
+        nearest = min(
+            self.measured_flow_rates,
+            key=lambda measured: (abs(measured - (speed or 1)), measured),
+        )
+        return self.measured_flow_rates[nearest]
 
     def _get_flow_rate_for_speed(self, speed: int | None) -> float:
         """Return the flow rate to plan with for a pump speed.
 
-        The flow meter's live reading counts only for the speed the pump runs
-        at now; other speeds use the rate measured at that speed, else the
-        configured one.
+        In order: the rate measured at that speed, the configured one, the
+        live meter reading if the pump runs at that speed now, PoolCop's
+        estimated flow rate, and the rate measured at the nearest speed.
+        Without a speed, the one the pump runs at now is used.
         """
         meter_rate = None
         current_speed = None
         if self.data:
             meter_rate = self._flow_meter_rate(self.data.device)
             current_speed = self._speed_level(self.data.device)
-        if meter_rate is not None and (speed is None or speed == current_speed):
+        if speed is None:
+            speed = current_speed
+        if speed:
+            if rate := self.measured_flow_rates.get(speed):
+                return rate
+            if (rate := self.flow_rates.get(speed, 0.0)) > 0:
+                return rate
+            if meter_rate is not None and speed == current_speed:
+                return meter_rate
+        elif meter_rate is not None:
             return meter_rate
-        if speed is not None and (rate := self._rate_for_speed(speed)) > 0:
+        if (rate := self._estimated_flow_rate()) is not None:
             return rate
-        if meter_rate is not None:
-            return meter_rate
-        # Fallback to current pump speed
-        if current_speed is not None:
-            return self._rate_for_speed(current_speed)
-        # Last fallback: speed 1
-        return self._rate_for_speed(1)
+        return self._nearest_measured_rate(speed) or 0.0
 
     @property
     def planned_remaining_volume(self) -> float:
