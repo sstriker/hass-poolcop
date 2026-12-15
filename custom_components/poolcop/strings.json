@@ -27,6 +27,15 @@
           "flow_rate_3": "Flow rate at speed 3"
         }
       },
+      "flow_rates_meter": {
+        "title": "Pump flow rates",
+        "description": "Your pump has {pump_speeds} speed(s). Enter the flow rate at each speed; it is used to calculate filtered volume and turnovers.\n\nYour PoolCop has a flow meter, so Home Assistant also learns the flow rate at each speed from it, once the pump has run at that speed. Run the pump at each speed for a few minutes, for example with the pump speed selector; until then, the rates below are used.\n\nPool volume: {vol} m³\nEstimated flow rate reported by PoolCop: {flowrate} m³/h",
+        "data": {
+          "flow_rate_1": "Flow rate at speed 1",
+          "flow_rate_2": "Flow rate at speed 2",
+          "flow_rate_3": "Flow rate at speed 3"
+        }
+      },
       "reauth_confirm": {
         "title": "New PoolCop API key needed",
         "description": "The API key for {title} was rejected. Since version 3.0 this integration uses the PoolCop Client API, which needs a new key: log in to [MyPoolCop]({api_key_url}), open **Profile**, click **Manage my key** in the **API key** card and then **Generate a key**.",
@@ -75,6 +84,19 @@
         "data_description": {
           "map_mode": "Show the pool on the map always, or only when it needs attention (alarms or a problem)."
         }
+      },
+      "init_meter": {
+        "title": "PoolCop options",
+        "data": {
+          "map_mode": "Pool on the map",
+          "flow_rate_1": "Flow rate at speed 1",
+          "flow_rate_2": "Flow rate at speed 2",
+          "flow_rate_3": "Flow rate at speed 3"
+        },
+        "data_description": {
+          "map_mode": "Show the pool on the map always, or only when it needs attention (alarms or a problem)."
+        },
+        "description": "Your PoolCop has a flow meter, so Home Assistant learns the flow rate at each speed from it, once the pump has run at that speed. Run the pump at each speed for a few minutes, for example with the pump speed selector; until then, the rates below are used."
       }
     }
   },

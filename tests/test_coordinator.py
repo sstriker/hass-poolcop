@@ -59,6 +59,26 @@ async def test_coordinator_update(
     mock_poolcop_api.get_device.assert_called_once_with(2478)
 
 
+async def test_coordinator_update_learns_flow_rate(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+):
+    """An update records the flow meter's rate for the running speed."""
+    mock_device_data["equipmentsInfo"]["hasFlowMeter"] = True
+    mock_device_data["state"]["flowVis"] = [{"pumpId": 0, "flowRate": 12.5}]
+    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
+    mock_poolcop_api.get_pools.return_value = [Pool.from_dict(mock_pool_data)]
+    mock_config_entry.add_to_hass(hass)
+    coordinator = _make_coordinator(hass, mock_poolcop_api, mock_config_entry)
+
+    await coordinator._async_update_data()
+    assert coordinator.measured_flow_rates == {1: 12.5}
+    assert coordinator.flow_rates[1] == 10.0
+
+
 async def test_coordinator_update_time_zone(
     hass: HomeAssistant,
     mock_config_entry,

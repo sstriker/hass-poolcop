@@ -384,6 +384,54 @@ async def test_options_flow(
     assert mock_config_entry.runtime_data.flow_rates == {1: 12.0, 2: 18.0, 3: 24.0}
 
 
+async def test_user_flow_with_flow_meter(hass: HomeAssistant, mock_setup_entry):
+    """With a flow meter, the flow rate step explains the learned rates."""
+    device_data = deepcopy(MOCK_DEVICE_RESPONSE)
+    device_data["equipmentsInfo"]["hasFlowMeter"] = True
+    result = await _start_with_key(hass, _mock_api(device_data=device_data))
+    assert result["step_id"] == "flow_rates_meter"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_FLOW_RATE_1: 10.0, CONF_FLOW_RATE_2: 15.0, CONF_FLOW_RATE_3: 20.0},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"][CONF_FLOW_RATE_2] == 15.0
+
+
+async def test_options_flow_with_flow_meter(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_poolcop_api,
+    mock_device_data,
+    mock_pool_data,
+):
+    """With a flow meter, the options explain the learned rates."""
+    mock_device_data["equipmentsInfo"]["hasFlowMeter"] = True
+    mock_poolcop_api.get_device.return_value = PoolCopDevice.from_dict(mock_device_data)
+    mock_poolcop_api.get_pools.return_value = [Pool.from_dict(mock_pool_data)]
+    mock_config_entry.add_to_hass(hass)
+
+    with patch(CLIENT, return_value=mock_poolcop_api):
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+        result = await hass.config_entries.options.async_init(
+            mock_config_entry.entry_id
+        )
+        assert result["step_id"] == "init_meter"
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {
+                CONF_MAP_MODE: MAP_MODE_ATTENTION,
+                CONF_FLOW_RATE_1: 12.0,
+                CONF_FLOW_RATE_2: 18.0,
+                CONF_FLOW_RATE_3: 24.0,
+            },
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
 async def test_options_flow_single_speed_defaults_from_data(hass: HomeAssistant):
     """Pre-migration flow rates in data are used as defaults."""
     entry = MockConfigEntry(

@@ -130,6 +130,7 @@ class PoolCopConfigFlow(ConfigFlow, domain=DOMAIN):
         self._pump_nb_speeds: int = 1
         self._pool_volume: float | None = None
         self._flowrate: float = 0
+        self._has_flow_meter: bool = False
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -223,6 +224,7 @@ class PoolCopConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             1,
         )
+        self._has_flow_meter = device.equipments_info.has_flow_meter
         filtrations = device.settings.filtrations
         if filtrations:
             self._pump_nb_speeds = min(
@@ -249,7 +251,8 @@ class PoolCopConfigFlow(ConfigFlow, domain=DOMAIN):
             )
 
         return self.async_show_form(
-            step_id="flow_rates",
+            # With a flow meter, the description explains the learned rates
+            step_id="flow_rates_meter" if self._has_flow_meter else "flow_rates",
             data_schema=vol.Schema(
                 {
                     vol.Required(key, default=self._flowrate): FLOW_RATE_SELECTOR
@@ -262,6 +265,8 @@ class PoolCopConfigFlow(ConfigFlow, domain=DOMAIN):
                 "flowrate": str(self._flowrate),
             },
         )
+
+    async_step_flow_rates_meter = async_step_flow_rates
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
@@ -373,4 +378,16 @@ class PoolCopOptionsFlow(OptionsFlow):
                 FLOW_RATE_SELECTOR
             )
 
-        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        has_flow_meter = bool(
+            coordinator
+            and coordinator.data
+            and coordinator.data.device.equipments_info.has_flow_meter
+        )
+        return self.async_show_form(
+            # With a flow meter, the description explains the learned rates
+            step_id="init_meter" if has_flow_meter else "init",
+            data_schema=vol.Schema(schema),
+        )
+
+    async_step_init_meter = async_step_init
