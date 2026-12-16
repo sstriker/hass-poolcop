@@ -32,10 +32,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: codespell-project/actions-codespell@v2
+      - uses: actions/setup-python@v5
         with:
-          skip: "*.json,./custom_components/poolcop/translations"
-          ignore_words_list: "hass"
+          python-version: "3.14"
+      - run: pip install pre-commit
+      - run: pre-commit run codespell --all-files
 
   test:
     runs-on: ubuntu-latest
