@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/sstriker/hass-poolcop/releases"><img alt="Release" src="https://img.shields.io/github/v/release/sstriker/hass-poolcop"></a>
-  <a href="https://www.home-assistant.io/integrations/marketplace/"><img alt="Marketplace Custom" src="https://img.shields.io/badge/Marketplace-Custom-41BDF5.svg"></a>
+  <a href="https://www.home-assistant.io/integrations/marketplace/"><img alt="Marketplace Default" src="https://img.shields.io/badge/Marketplace-Default-41BDF5.svg"></a>
   <img alt="Home Assistant 2026.9+" src="https://img.shields.io/badge/Home%20Assistant-2026.9%2B-41BDF5.svg">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/sstriker/hass-poolcop"></a>
 </p>
@@ -53,12 +53,9 @@ Home Assistant 2026.9 and 2026.10, where it opens HACS.
 <summary>Without the button</summary>
 
 - **Marketplace** (Home Assistant 2026.11 and newer): **Settings →
-  Marketplace → Add from link**, enter `sstriker/hass-poolcop` and select
-  **Add**. The Marketplace asks you to connect GitHub the first time. Then
-  download **PoolCop**.
-- **HACS** (Home Assistant 2026.9 and 2026.10): HACS → ⋮ → **Custom
-  repositories**, add `https://github.com/sstriker/hass-poolcop` with type
-  **Integration**, then download **PoolCop**.
+  Marketplace**, search for **PoolCop** and download it.
+- **HACS** (Home Assistant 2026.9 and 2026.10): open HACS, search for
+  **PoolCop** and download it.
 - **Manual:** copy `custom_components/poolcop` from the
   [latest release](https://github.com/sstriker/hass-poolcop/releases/latest)
   into your `config/custom_components` folder.
