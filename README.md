@@ -144,7 +144,7 @@ and the lighting. An Alarm section appears while PoolCop reports an alarm.
 | `poolcop.set_pump_speed` | Set the pump speed (0–8, 0 = off). |
 | `poolcop.toggle_pump` | Turn the pump on or off. |
 | `poolcop.toggle_aux` | Toggle an auxiliary output. |
-| `poolcop.set_valve_position` | Turn the valve to filter, waste, closed, backwash, bypass or rinse. |
+| `poolcop.set_valve_position` | Turn the valve to filter, waste, closed, backwash, bypass or rinse. Backwash starts a full filter cleaning (see below). |
 | `poolcop.set_filtration_mode` | Set the filtration mode, keeping the cycle times. |
 | `poolcop.set_filtration_timers` | Change the filtration cycles; fields left out keep their value. |
 | `poolcop.clear_alarm` | Clear one alarm, or all of them. |
@@ -192,6 +192,11 @@ automation:
   selects and the light show the new state straight away, and the PoolCop can
   refuse a command that doesn't fit what it's doing (such as a valve change
   during a backwash).
+- **Cleaning the filter:** setting the valve position to **Backwash**, with
+  the **Valve Position** select or `poolcop.set_valve_position`, starts the
+  full automatic filter cleaning, the same as **Clean filter** in the
+  MyPoolCop app. PoolCop runs the backwash and rinse with its programmed
+  settings, then returns to normal. **Stop backwash** ends it early.
 - **Outages:** if the PoolCop cloud is down, entities become unavailable and
   come back by themselves. You only need to re-enter the key if you replaced
   or deleted it in MyPoolCop; Home Assistant asks after an hour, and not while

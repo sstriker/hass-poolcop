@@ -870,7 +870,7 @@
     },
     "set_valve_position": {
       "name": "Set valve position",
-      "description": "Turns the multiport valve to a position.",
+      "description": "Turns the multiport valve to a position. Backwash starts the full automatic filter cleaning (backwash, then rinse), the same as Clean filter in the MyPoolCop app.",
       "fields": {
         "config_entry_id": {
           "name": "PoolCop",
