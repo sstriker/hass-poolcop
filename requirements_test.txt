@@ -4,3 +4,6 @@ pytest-cov>=4.0
 pytest-homeassistant-custom-component>=0.13
 aiohttp>=3.0
 aiopoolcop>=1.4.0
+# habluetooth 10 removed util.recover_adapter, which the test fixtures of
+# homeassistant 2026.10.4 (pinned by pytest-homeassistant-custom-component) patch.
+habluetooth<10
