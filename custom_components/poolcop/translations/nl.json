@@ -870,7 +870,7 @@
     },
     "set_valve_position": {
       "name": "Klepstand instellen",
-      "description": "Draait de meerwegklep naar een stand.",
+      "description": "Draait de meerwegklep naar een stand. Terugspoelen start de volledige automatische filterreiniging (terugspoelen en daarna naspoelen), net als Clean filter in de MyPoolCop-app.",
       "fields": {
         "config_entry_id": {
           "name": "PoolCop",
